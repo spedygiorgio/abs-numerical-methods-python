@@ -283,7 +283,8 @@ def sparse_kkt(
     C, c : (k, n) sparse matrix or array, and (k,) array, optional
         The constraints; they may be redundant.  Give both or neither.
     tol : float
-        Projected residual at which the iteration stops, relative to the projection of ``g``.
+        Projected residual at which the iteration stops, relative to the projections of ``g`` and of ``G x``
+        at the starting point.
     dep_tol : float, optional
         As in :func:`solve`, for the constraints.  Default ``1e-10``.
     max_iter : int, optional
