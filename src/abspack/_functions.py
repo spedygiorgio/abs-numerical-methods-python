@@ -47,6 +47,32 @@ class LpSolution(NamedTuple):
     iterations: int
 
 
+class QpSolution(NamedTuple):
+    """Result of :func:`qp`: the multipliers satisfy ``G x + A'y + C'z = g``."""
+
+    #: the minimiser
+    x: np.ndarray
+    #: multipliers of the equations ``A x = b``
+    y: np.ndarray
+    #: multipliers of the inequalities ``C x <= d``: never negative, zero where ``C x < d``
+    z: np.ndarray
+    #: steps of the active-set method
+    iterations: int
+
+
+class Certificate(NamedTuple):
+    """Proof that ``A x = b``, ``C x <= d`` has no solution, found in the exception of :func:`feasible`.
+
+    It satisfies ``A'y + C'z = 0``, ``z >= 0`` and ``b'y + d'z = -1``.  A solution ``x`` would give
+    ``0 = (A'y + C'z)'x <= b'y + d'z = -1``, which is impossible.
+    """
+
+    #: one number per equation
+    y: np.ndarray
+    #: one number per inequality, never negative
+    z: np.ndarray
+
+
 # ---- linear systems and least squares -----------------------------------------------------------
 
 
@@ -161,6 +187,44 @@ def rank(A: ArrayLike, *, dep_tol: float | None = None) -> int:
 # ---- optimisation -------------------------------------------------------------------------------
 
 
+def _symmetric(G) -> np.ndarray:
+    """The matrix of a quadratic form."""
+    G = matrix(G, "G")
+    if G.shape[0] != G.shape[1]:
+        raise ValueError(f"G must be square, not {G.shape[0]} x {G.shape[1]}")
+    # The library assumes the symmetry without checking it.  Rounding errors are forgiven.
+    if G.size and np.abs(G - G.T).max() > 1e-8 * np.abs(G).max():
+        raise ValueError("G must be symmetric")
+    return G
+
+
+def _pair(M, v, n: int, names: str) -> tuple[np.ndarray, np.ndarray]:
+    """Constraints ``M x = v`` or ``M x <= v``; when they are not given, zero rows."""
+    if (M is None) != (v is None):
+        raise ValueError(f"{names[0]} and {names[1]} must be given together")
+    if M is None:
+        return np.empty((0, n), order="F"), np.empty(0)
+    M = matrix(M, names[0], columns=n)
+    return M, vector(v, names[1], M.shape[0])
+
+
+def _positive(tol: float) -> float:
+    """A tolerance that the C function would replace by its default if it were not positive."""
+    if not 0 < tol < np.inf:
+        raise ValueError("tol must be a positive number")
+    return tol
+
+
+def _limit(max_iter: int | None) -> int:
+    """Largest number of steps; 0 asks the C function for its default."""
+    if max_iter is None:
+        return 0
+    max_iter = operator.index(max_iter)
+    if max_iter < 1:
+        raise ValueError("max_iter must be at least 1")
+    return max_iter
+
+
 def kkt(
     G: ArrayLike,
     g: ArrayLike,
@@ -200,19 +264,11 @@ def kkt(
     SingularError
         ``G`` is singular on the null space of ``C``.
     """
-    G = matrix(G, "G")
+    G = _symmetric(G)
     n = G.shape[0]
-    if G.shape[1] != n:
-        raise ValueError(f"G must be square, not {G.shape[0]} x {G.shape[1]}")
-    # The library assumes the symmetry without checking it.  Rounding errors are forgiven.
-    if n and np.abs(G - G.T).max() > 1e-8 * np.abs(G).max():
-        raise ValueError("G must be symmetric")
-    if (C is None) != (c is None):
-        raise ValueError("C and c must be given together")
     g = vector(g, "g", n)
-    C = matrix(np.empty((0, n)) if C is None else C, "C", columns=n)
+    C, c = _pair(C, c, n, "Cc")
     k = C.shape[0]
-    c = vector(np.empty(0) if c is None else c, "c", k)
     x, multipliers, independent = output(n), output(k), Int()
     status = lib.absp_dkkt(
         n, k, pointer(G), leading(n), pointer(g), pointer(C), leading(k), pointer(c),
@@ -221,6 +277,131 @@ def kkt(
     )  # fmt: skip
     check(status)  # no partial result: in case of error x is not meaningful
     return KktSolution(x, multipliers, independent.value)
+
+
+def qp(
+    G: ArrayLike,
+    g: ArrayLike,
+    A: ArrayLike | None = None,
+    b: ArrayLike | None = None,
+    C: ArrayLike | None = None,
+    d: ArrayLike | None = None,
+    *,
+    tol: float = 1e-10,
+    dep_tol: float | None = None,
+    max_iter: int | None = None,
+) -> QpSolution:
+    """Strictly convex quadratic programming with equations and inequalities::
+
+        minimise  1/2 x'G x - g'x     subject to   A x = b ,   C x <= d
+
+    Note the **minus** sign before ``g``, as in :func:`kkt`.  The method is the dual active-set one of Goldfarb
+    and Idnani, whose steps are updates of Xia's form of the ABS matrix.  No feasible point is needed to start.
+
+    With ``G`` the identity and ``g = x0`` the result is the point of the feasible set nearest to ``x0``.
+
+    Parameters
+    ----------
+    G : (n, n) array
+        Symmetric and positive definite.
+    g : (n,) array
+    A, b : (m, n) and (m,) arrays, optional
+        The equations; give both or neither.  Redundant rows are accepted.
+    C, d : (k, n) and (k,) arrays, optional
+        The inequalities; give both or neither.  Write ``a'x >= beta`` as ``-a'x <= -beta``.
+    tol : float
+        Violation accepted, for rows scaled to norm 1, relative to ``1 + |right-hand side| + max|x|``.
+    dep_tol : float, optional
+        As in :func:`solve`, for the constraints.  Default ``1e-10``.
+    max_iter : int, optional
+        Largest number of steps, by default ``50 + 20 (m + k + n)``.
+
+    Returns
+    -------
+    QpSolution
+        ``(x, y, z, iterations)``.
+
+    Raises
+    ------
+    IncompatibleError
+        No point satisfies the constraints; :func:`feasible` gives a proof.
+    NotPositiveDefiniteError
+        ``G`` is not positive definite.
+    NotConvergedError
+        ``max_iter`` was reached.  ``result`` is the last point, which violates some constraints.
+
+    Examples
+    --------
+    The point nearest to (2, 1) with ``x + y <= 1``:
+
+    >>> import abspack
+    >>> abspack.qp([[1, 0], [0, 1]], [2, 1], C=[[1, 1]], d=[1]).x
+    array([1., 0.])
+    """
+    G = _symmetric(G)
+    n = G.shape[0]
+    g = vector(g, "g", n)
+    A, b = _pair(A, b, n, "Ab")
+    C, d = _pair(C, d, n, "Cd")
+    m, k = A.shape[0], C.shape[0]
+    x, y, z, iterations = output(n), output(m), output(k), Int()
+    status = lib.absp_dqp(
+        n, m, k, pointer(G), leading(n), pointer(g),
+        pointer(A), leading(m), pointer(b), pointer(C), leading(k), pointer(d),
+        _positive(tol), tolerance(dep_tol, "dep_tol"), _limit(max_iter),
+        pointer(x), pointer(y), pointer(z), ctypes.byref(iterations),
+    )  # fmt: skip
+    result = QpSolution(x, y, z, iterations.value)
+    check(status, result if status == 3 else None)  # x means something only if the limit was reached
+    return result
+
+
+def feasible(
+    A: ArrayLike | None = None,
+    b: ArrayLike | None = None,
+    C: ArrayLike | None = None,
+    d: ArrayLike | None = None,
+    *,
+    tol: float = 1e-10,
+    dep_tol: float | None = None,
+    max_iter: int | None = None,
+) -> np.ndarray:
+    """A point ``x`` with ``A x = b`` and ``C x <= d``, or a proof that there is none.
+
+    Give at least one of the two pairs.  Any shape and rank are accepted.  ``tol`` and ``dep_tol`` are those of
+    :func:`qp`; ``max_iter`` is by default ``200 + 20 (k + n)``.
+
+    Raises
+    ------
+    IncompatibleError
+        There is no such point, and ``result`` is the proof, a :class:`Certificate`.
+    NotConvergedError
+        Undecided, because of ``max_iter`` or of rounding errors.  ``result`` is the last point.
+
+    Examples
+    --------
+    >>> import abspack
+    >>> abspack.feasible(C=[[1], [-1]], d=[3, -3])      # x <= 3 and x >= 3
+    array([3.])
+    >>> try:
+    ...     abspack.feasible(C=[[1], [-1]], d=[1, -3])  # x <= 1 and x >= 3
+    ... except abspack.IncompatibleError as error:
+    ...     print(error.result.z)                       # half of the first plus half of the second: 0 <= -1
+    [0.5 0.5]
+    """
+    if A is None and C is None:
+        raise ValueError("give A and b, or C and d, or all of them")
+    n = matrix(A, "A").shape[1] if A is not None else matrix(C, "C").shape[1]
+    A, b = _pair(A, b, n, "Ab")
+    C, d = _pair(C, d, n, "Cd")
+    m, k = A.shape[0], C.shape[0]
+    x, y, z = output(n), output(m), output(k)
+    status = lib.absp_dfeasible(
+        n, m, k, pointer(A), leading(m), pointer(b), pointer(C), leading(k), pointer(d),
+        _positive(tol), tolerance(dep_tol, "dep_tol"), _limit(max_iter), pointer(x), pointer(y), pointer(z), None,
+    )  # fmt: skip
+    check(status, Certificate(y, z) if status == 1 else x)
+    return x
 
 
 def lp(
@@ -274,11 +455,7 @@ def lp(
         if not (upper > 0).all():  # false for NaN too
             raise ValueError("the upper bounds must be positive")
     # In C these values would mean "default": here they are more likely a mistake.
-    if not 0 < tol < np.inf:
-        raise ValueError("tol must be a positive number")
-    max_iter = operator.index(max_iter)
-    if max_iter < 1:
-        raise ValueError("max_iter must be at least 1")
+    tol, max_iter = _positive(tol), _limit(operator.index(max_iter))
     x, y, objective, iterations = output(n), output(m), ctypes.c_double(), Int()
     status = lib.absp_dlp(
         m, n, pointer(A), leading(m), pointer(b), pointer(c), pointer(upper), tol, max_iter,

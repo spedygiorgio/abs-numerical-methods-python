@@ -1,8 +1,8 @@
 # abspack
 
 The **ABS (Abaffy-Broyden-Spedicato) methods** for Python: linear systems of any shape and rank, least squares,
-null spaces, quadratic and linear programming, and systems whose equations arrive one at a time. The package calls
-the compiled library ABSPACK 2 through its C interface and needs only NumPy.
+null spaces, quadratic and linear programming, linear inequalities, integer systems, and systems whose equations
+arrive one at a time and can change. The package calls the compiled library ABSPACK 2 through its C interface and needs only NumPy.
 
 ```python
 import numpy as np
@@ -21,6 +21,12 @@ s = abspack.Stream(3, "minnorm")
 s.add([1, 1, 1], 3)                                      # True: a new equation
 s.add([2, 2, 2], 6)                                      # False: already implied
 s.x, s.rank                                              # [1, 1, 1], 1
+
+# The point nearest to (2, 1) with x + y <= 1
+abspack.qp(np.eye(2), [2, 1], C=[[1, 1]], d=[1]).x       # [1, 0]
+
+# All the integer solutions of 6 x + 10 y = 4
+x, N, rank = abspack.isolve([[6, 10]], [4])              # x + N @ q for every integer q
 ```
 
 ## Installation
@@ -43,22 +49,29 @@ Python 3.10 or later, on Linux, macOS and Windows.
 | `lstsq(A, b)` | least squares, any shape and rank, minimum norm | `x, rank` |
 | `nullspace(A)`, `rank(A)` | `A Z = 0`; numerical rank | `Z`; `rank` |
 | `kkt(G, g, C, c)` | minimise `1/2 x'G x - g'x` with `C x = c` (note the minus) | `x, multipliers, rank` |
+| `qp(G, g, A, b, C, d)` | minimise `1/2 x'G x - g'x` with `A x = b`, `C x <= d`, `G` positive definite | `x, y, z, iterations` |
+| `feasible(A, b, C, d)` | a point with `A x = b`, `C x <= d`, or a proof that none exists | `x` |
 | `lp(A, b, c, upper)` | minimise `c'x` with `A x = b`, `0 <= x <= upper` | `x, y, objective, iterations` |
+| `isolve(A, b)` | all the integer solutions of `A x = b`, exact | `x, nullspace, rank` |
+| `hermite(A)` | Hermite normal form `A U = [L 0]`, exact | `L, U, rank, pivot_rows` |
 | `Stream(n, kind)` | equations one at a time: `.add(a, beta)`, `.x`, `.rank`, `.nullspace()` | |
+| `Stream(n, "editable")` | also `.remove(i)`, `.rank_one(u, v)` for `A + u v'`, `.set_rhs(b)` | |
 
 `help(abspack.solve)` and the other docstrings describe every argument.
 
 * **Results** are named tuples: `x, rank = solve(A, b)` and `solve(A, b).x` both work.
 * **A singular or rectangular matrix is not an error.** If you expect one solution, check that `rank` equals the
   number of unknowns.
-* **Errors.** `IncompatibleError`, `SingularError` and `NotConvergedError` are all `numpy.linalg.LinAlgError`. Their
-  attribute `result` holds what was computed, when it is of use. Wrong arguments give `ValueError` or `TypeError`.
+* **Errors.** `IncompatibleError`, `NoIntegerSolutionError`, `SingularError`, `NotPositiveDefiniteError` and
+  `NotConvergedError` are all `numpy.linalg.LinAlgError`. Their attribute `result` holds what was computed, when it is of
+  use: after `feasible`, the proof that the constraints are incompatible. Wrong arguments give `ValueError` or `TypeError`.
 * **Arrays.** Real numbers only, converted to double precision. Inputs are never modified. An array stored by
   columns (`order="F"`) is passed without a copy.
+* **Integers.** `isolve` and `hermite` want integer arrays and are exact. Results too large for 64 bits are arrays of Python
+  integers (`dtype=object`).
 * **Threads.** Other Python threads run during the computation, and a `Stream` may be shared.
 
-The quadratic programming with inequalities, integer, sparse and nonlinear methods of the C++ library are not in its
-C interface yet, and so not here either.
+The sparse, iterative and nonlinear methods of the C++ library are not in its C interface yet, and so not here either.
 
 ## When to use it
 
@@ -78,7 +91,8 @@ Seconds, from `examples/benchmark.py` on a 4-core cloud machine, both packages w
 (`dgels`, not in NumPy) is about twice as fast as `lstsq` here.
 
 One more equation when 500 are already there, in 1000 unknowns, one thread: `Stream` takes 0.8 ms, `minnorm` from
-scratch 37 ms and `numpy.linalg.lstsq` 54 ms, with the same solution to 1e-15.
+scratch 37 ms and `numpy.linalg.lstsq` 54 ms, with the same solution to 1e-15. Replacing one of 300 equations in 400
+unknowns takes an editable `Stream` 0.4 ms, `solve` from scratch 2.8 ms.
 
 **Rank and tolerance.** An equation counts as dependent when its new part is below `dep_tol = 1e-11` times its norm. If
 you know that a very ill-conditioned matrix (condition number above about 1e12) has full rank, pass
