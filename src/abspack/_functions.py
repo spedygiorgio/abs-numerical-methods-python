@@ -525,7 +525,7 @@ def stochastic(
         If true, ``x_mean`` and ``x_cov`` describe what is known of ``x`` beforehand, a normal law, and the result
         is that law **conditioned** on ``A x = b`` (weighted Huang method).  ``x_cov`` is then required.
     dep_tol, res_tol : float, optional
-        As in :func:`solve`.
+        As in :func:`solve`, but the default ``dep_tol`` is ``1e-10``.
     sd_tol : float, optional
         A redundant equation is compatible only if its violation is zero with probability 1: its standard
         deviation must be below ``sd_tol`` times the size of the terms.  Default ``1e-6``.

@@ -94,9 +94,10 @@ One more equation when 500 are already there, in 1000 unknowns, one thread: `Str
 scratch 37 ms and `numpy.linalg.lstsq` 54 ms, with the same solution to 1e-15. Replacing one of 300 equations in 400
 unknowns takes an editable `Stream` 0.4 ms, `solve` from scratch 2.8 ms.
 
-**Rank and tolerance.** An equation counts as dependent when its new part is below `dep_tol = 1e-11` times its norm. If
-you know that a very ill-conditioned matrix (condition number above about 1e12) has full rank, pass
-`dep_tol=1e-14`, otherwise some equations may be discarded; the `rank` in the result tells you.
+**Rank and tolerance.** An equation counts as dependent when its new part is below `dep_tol = 1e-11` times its norm
+(`1e-10` in `Stream`, `stochastic`, `qp` and `feasible`, which must take the equations in the order given). If you
+know that a very ill-conditioned matrix (condition number above about 1e12) has full rank, pass `dep_tol=1e-14`,
+otherwise some equations may be discarded; the `rank` in the result tells you.
 
 ## Building
 

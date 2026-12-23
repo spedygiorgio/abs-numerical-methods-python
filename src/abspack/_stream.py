@@ -28,9 +28,9 @@ class Stream:
     kind : {"basic", "minnorm", "editable"}
         The solution to keep when there are many: a basic one, as :func:`solve`, or the one of minimum norm, as
         :func:`minnorm`.  ``"editable"`` keeps a basic one and also allows :meth:`remove`, :meth:`rank_one` and
-        :meth:`set_rhs`, with twice the memory of ``"basic"``.
+        :meth:`set_rhs`, with three times the memory of ``"basic"``.
     dep_tol, res_tol : float, optional
-        As in :func:`solve`.
+        As in :func:`solve`, but the default ``dep_tol`` is ``1e-10``.
 
     Examples
     --------
