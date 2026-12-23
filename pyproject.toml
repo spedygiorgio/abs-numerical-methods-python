@@ -54,7 +54,7 @@ sdist.include = [
   "core/cpp/include/**",
   "core/cpp/src/**",
 ]
-sdist.exclude = ["/core/**", "/.github", "/.gitmodules", "/dist", "/wheelhouse"]
+sdist.exclude = ["/core/**", "/.github", "/.gitmodules", "/RELEASING.md", "/dist", "/wheelhouse"]
 
 # With ABSPACK_BUNDLE_OPENBLAS=1 in the environment the wheel contains OpenBLAS, the same build that NumPy
 # uses.  Meant for the wheels to be distributed; see "Building" in README.md.

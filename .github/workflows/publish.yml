@@ -1,0 +1,86 @@
+# Publishes the package. How to use it, step by step: RELEASING.md.
+#
+#   a GitHub release is published   -> the files go to PyPI (https://pypi.org/project/abspack/)
+#   "Run workflow" pressed by hand  -> the files go to TestPyPI, the site for trials
+#
+# No password or token is stored anywhere.  PyPI trusts this repository ("trusted publisher"): it knows its
+# name, the name of this file and the name of the environment ("pypi" or "testpypi").  If one of them
+# changes here, it must change on PyPI too, otherwise the upload is refused.
+name: publish
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # First of all, because a version uploaded to PyPI can never be replaced: the tag of the release must be the
+  # version of the package, and not a development version such as 2.1.0.dev0.
+  version:
+    name: Check the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          echo "Tag of the release: $TAG. Version in pyproject.toml: $version."
+          if [ "$TAG" != "$version" ]; then
+            echo "::error::The tag ($TAG) and the version in pyproject.toml ($version) differ: nothing was published."
+            exit 1
+          fi
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$version is not a final version X.Y.Z: nothing was published."
+            exit 1
+          fi
+
+  # The same builds and tests as for every change.  If one fails, nothing is published.
+  build:
+    name: Build
+    needs: version
+    uses: ./.github/workflows/package.yml
+
+  pypi:
+    name: Upload to PyPI
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: pypi
+      url: https://pypi.org/project/abspack/
+    permissions:
+      id-token: write   # lets this job, and no other, prove to PyPI where it runs
+    steps:
+      # The source distribution and the three wheels, all in dist/.
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@v1.14.3
+
+  testpypi:
+    name: Upload to TestPyPI
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/abspack/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          skip-existing: true   # a second trial of the same version is not an error
