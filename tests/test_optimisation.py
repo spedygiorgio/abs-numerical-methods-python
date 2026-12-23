@@ -82,10 +82,24 @@ def test_lp_not_converged():
     with pytest.raises(abspack.NotConvergedError) as caught:
         abspack.lp(*WYNDOR, max_iter=1)
     assert caught.value.result.x.shape == (5,)
-    with pytest.raises(abspack.NotConvergedError):  # x + y = -1 has no solution with x, y >= 0
-        abspack.lp([[1, 1]], [-1], [1, 1])
-    with pytest.raises(abspack.NotConvergedError):  # x - y = 0, minimise -x: unbounded
-        abspack.lp([[1, -1]], [0], [-1, 0])
+
+
+def test_lp_without_solution():
+    """The proofs are those described in the documentation."""
+    A, b, upper = np.array([[1.0, 1, 1], [1, -1, 0]]), np.array([9.0, 1]), np.array([2, np.inf, 3])
+    with pytest.raises(abspack.IncompatibleError) as caught:  # the largest sum is 2 + 1 + 3
+        abspack.lp(A, b, [1, 1, 1], upper)
+    x, y, objective, _ = caught.value.result
+    g = A.T @ y
+    assert np.isnan(x).all() and objective == np.inf and g[1] <= 1e-9
+    assert b @ y - 2 * max(g[0], 0) - 3 * max(g[2], 0) == pytest.approx(1)
+
+    c = np.array([-1, 0, 0])
+    with pytest.raises(abspack.UnboundedError) as caught:
+        abspack.lp([[1, -1, 0]], [0], c, [np.inf, np.inf, 3])
+    x, y, objective, _ = caught.value.result
+    np.testing.assert_allclose(x, [1, 1, 0], atol=1e-9)
+    assert np.isnan(y).all() and objective == -np.inf
 
 
 def test_lp_wrong_arguments():

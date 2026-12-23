@@ -273,7 +273,8 @@ def sparse_kkt(
         minimise  1/2 x'G x - g'x     subject to   C x = c
 
     Note the **minus** sign before ``g``, as in :func:`kkt`.  The method is the conjugate gradient one, projected on the
-    constraints by Huang's method.  Besides the matrices it stores about ``2 k n`` numbers, for ``k`` constraints.
+    constraints by Huang's method and preconditioned by an incomplete Cholesky factorization of ``G``, when there is one.
+    Besides the matrices it stores about ``k n`` numbers, for ``k`` constraints, and as many as the nonzeros of ``G``.
 
     Parameters
     ----------

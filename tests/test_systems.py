@@ -146,12 +146,76 @@ def test_wrong_arguments():
             f([[1, np.nan], [0, 1]], [1, 2])
         with pytest.raises(ValueError, match="b contains NaN or inf"):
             f(I, [1, np.inf])
-        with pytest.raises(TypeError, match="complex"):  # not silently truncated to the real part
-            f(I * 1j, [1, 2])
         with pytest.raises(TypeError):
             f(I, ["1", "2"])
         with pytest.raises(ValueError, match="dep_tol"):
             f(I, [1, 2], dep_tol=-1)
+
+
+# ---- other types of number ----------------------------------------------------------------------
+
+TYPES = [np.float32, np.complex64, np.complex128]
+
+
+@pytest.mark.parametrize("dtype", TYPES)
+@pytest.mark.parametrize("m, n, r", [(1, 1, 1), (70, 70, 70), (90, 40, 40), (40, 90, 40), (60, 50, 20)])
+@pytest.mark.parametrize("columns", [None, 3])
+def test_types(rng, dtype, m, n, r, columns):
+    def random(*shape):
+        x = rng.standard_normal(shape)
+        return x + 1j * rng.standard_normal(shape) if np.dtype(dtype).kind == "c" else x
+
+    # Condition number below 10 in the null space's complement: single precision is then enough to judge the rank.
+    U, V = np.linalg.qr(random(m, r))[0], np.linalg.qr(random(n, r))[0]
+    A = (U * np.linspace(1, 5, r)) @ V.conj().T
+    size = () if columns is None else (columns,)
+    b = A @ random(n, *size)
+    small = 1e-9 if dtype is np.complex128 else 1e-2
+    best = np.linalg.lstsq(A, b, rcond=1e-10)[0]
+    for f in (abspack.solve, abspack.minnorm, abspack.lstsq):
+        x, rank = f(A, b, dtype=dtype)
+        assert x.dtype == dtype and x.shape == (n, *size) and rank == r
+        np.testing.assert_allclose(A @ x, b, atol=small)
+        if f is not abspack.solve:
+            np.testing.assert_allclose(x, best, atol=small)
+    noisy = random(m, *size)
+    x = abspack.lstsq(A, noisy, dtype=dtype).x
+    np.testing.assert_allclose(x, np.linalg.lstsq(A, noisy, rcond=1e-10)[0], atol=small)
+    if r < m:
+        with pytest.raises(abspack.IncompatibleError):
+            abspack.solve(A, noisy, dtype=dtype)
+
+    Z = abspack.nullspace(A, dtype=dtype)
+    assert Z.dtype == dtype and Z.shape == (n, n - r) and abspack.rank(A, dtype=dtype) == r
+    np.testing.assert_allclose(A @ Z, 0, atol=small)  # nothing is conjugated
+
+
+def test_choice_of_type():
+    I = np.eye(2)
+    for f in (abspack.solve, abspack.minnorm, abspack.lstsq):
+        # Double precision unless it is asked otherwise; complex if one of the two arguments is.
+        np.testing.assert_allclose(f(I, [1j, 2]).x, [1j, 2])
+        np.testing.assert_allclose(f(1j * I, [1, 2]).x, [-1j, -2j])
+        assert f(np.complex64(I), [1, 2]).x.dtype == np.complex128
+        assert f(np.float32(I), [1, 2]).x.dtype == np.float64
+        assert f(I, [1, 2], dtype="complex64").x.dtype == np.complex64
+        with pytest.raises(TypeError, match="real numbers"):  # not silently truncated to the real part
+            f(I * 1j, [1, 2], dtype=float)
+        with pytest.raises(ValueError, match="dtype must be"):
+            f(I, [1, 2], dtype=int)
+        with pytest.raises(ValueError, match="too large for float32"):
+            f(1e200 * I, [1, 2], dtype=np.float32)
+        with pytest.raises(ValueError, match="A contains NaN"):
+            f([[1j, np.nan], [0, 1]], [1, 2])
+    assert abspack.nullspace([[1, 1j]]).dtype == np.complex128
+    # A real matrix with this condition number has full rank only in double precision.
+    A = [[1, 1], [1, 1 + 1e-6]]
+    assert abspack.rank(A) == 2 and abspack.rank(A, dtype=np.float32) == 1
+    # The other functions are for real numbers.
+    with pytest.raises(TypeError, match="complex"):
+        abspack.lstsq_refined(I * 1j, [1, 2])
+    with pytest.raises(TypeError, match="complex"):
+        abspack.kkt(I * 1j, [1, 2])
 
 
 def hilbert(n):

@@ -15,6 +15,7 @@
 ``sparse_solve``     ``A x = b`` for a sparse matrix of any shape and rank
 ``krylov``           iterative methods: CG, GMRES, LSQR, Craig and their ABS forms
 ``sparse_kkt``       sparse quadratic programming with few equality constraints
+``minimize``         minimum of a smooth function under linear constraints
 ``nonlinear``        systems of nonlinear equations
 ``nonlinear_lstsq``  nonlinear least squares
 ``isolve``           all the integer solutions of ``A x = b``, exact
@@ -35,6 +36,7 @@ from ._errors import (
     NotConvergedError,
     NotPositiveDefiniteError,
     SingularError,
+    UnboundedError,
 )
 from ._functions import (
     Certificate,
@@ -57,7 +59,14 @@ from ._functions import (
     stochastic,
 )
 from ._integers import HermiteForm, IntegerSolution, hermite, isolve
-from ._nonlinear import NonlinearLstsqSolution, NonlinearSolution, nonlinear, nonlinear_lstsq
+from ._nonlinear import (
+    MinimizeSolution,
+    NonlinearLstsqSolution,
+    NonlinearSolution,
+    minimize,
+    nonlinear,
+    nonlinear_lstsq,
+)
 from ._sparse import KrylovSolution, SparseKktSolution, krylov, sparse_kkt, sparse_solve
 from ._stream import Stream
 
@@ -82,6 +91,7 @@ __all__ = [
     "KktSolution",
     "KrylovSolution",
     "LpSolution",
+    "MinimizeSolution",
     "NonlinearLstsqSolution",
     "NonlinearSolution",
     "NoIntegerSolutionError",
@@ -94,6 +104,7 @@ __all__ = [
     "SparseKktSolution",
     "StochasticSolution",
     "Stream",
+    "UnboundedError",
     "feasible",
     "hermite",
     "isolve",
@@ -103,6 +114,7 @@ __all__ = [
     "lp",
     "lstsq",
     "lstsq_refined",
+    "minimize",
     "minnorm",
     "nonlinear",
     "nonlinear_lstsq",

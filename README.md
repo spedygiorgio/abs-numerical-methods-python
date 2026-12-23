@@ -1,7 +1,7 @@
 # abspack
 
 The **ABS (Abaffy-Broyden-Spedicato) methods** for Python: linear systems of any shape and rank, least squares,
-null spaces, sparse and iterative methods, nonlinear equations, quadratic and linear programming, linear inequalities, integer
+null spaces, sparse and iterative methods, nonlinear equations and optimisation, quadratic and linear programming, linear inequalities, integer
 systems, and systems whose equations arrive one at a time and can change. The package calls the compiled library ABSPACK 2 through its C interface and needs only NumPy.
 
 ```python
@@ -63,6 +63,7 @@ Python 3.10 or later, on Linux, macOS and Windows.
 | `sparse_solve(A, b)` | `A x = b`, sparse `A` (SciPy or array) of any shape and rank | `x, rank` |
 | `krylov(A, b, method)` | iterative: `"cg"`, `"gmres"`, `"lsqr"`, `"craig"` and the ABS forms `"abs-cg"`...; `A` may be a `LinearOperator` | `x, iterations, residual, history` |
 | `sparse_kkt(G, g, C, c)` | as `kkt`, for sparse matrices and few constraints | `x, multipliers, rank, iterations` |
+| `minimize(f, x0, gradient, A, b, C, d)` | minimise a smooth `f(x)` with `A x = b`, `C x <= d`; gradient optional | `x, y, z, value, iterations, evaluations` |
 | `nonlinear(f, x0, jacobian)` | `f(x) = 0`, n equations in n unknowns; derivatives optional | `x, residual, iterations, evaluations` |
 | `nonlinear_lstsq(f, x0, jacobian)` | minimise the sum of the squares of `f(x)` | `x, sum_squares, iterations, evaluations` |
 | `isolve(A, b)` | all the integer solutions of `A x = b`, exact | `x, nullspace, rank` |
@@ -75,16 +76,19 @@ Python 3.10 or later, on Linux, macOS and Windows.
 * **Results** are named tuples: `x, rank = solve(A, b)` and `solve(A, b).x` both work.
 * **A singular or rectangular matrix is not an error.** If you expect one solution, check that `rank` equals the
   number of unknowns.
-* **Errors.** `IncompatibleError`, `NoIntegerSolutionError`, `SingularError`, `NotPositiveDefiniteError` and
+* **Errors.** `IncompatibleError`, `NoIntegerSolutionError`, `UnboundedError`, `SingularError`, `NotPositiveDefiniteError` and
   `NotConvergedError` are all `numpy.linalg.LinAlgError`. Their attribute `result` holds what was computed, when it is of
-  use: after `feasible`, the proof that the constraints are incompatible. Wrong arguments give `ValueError` or `TypeError`.
-* **Arrays.** Real numbers only, converted to double precision. Inputs are never modified. An array stored by
+  use: after `feasible` and `lp`, the proof that there is no solution. Wrong arguments give `ValueError` or `TypeError`.
+* **Types of number.** `solve`, `minnorm`, `lstsq`, `nullspace` and `rank` accept complex matrices, the other functions real ones.
+  Everything is computed in double precision, unless those five are asked for single with `dtype="float32"` or `"complex64"`:
+  half the memory, about 6 digits at best, and only for condition numbers below about 1e4.
+* **Arrays.** Inputs are never modified. An array stored by
   columns (`order="F"`) is passed without a copy.
 * **Integers.** `isolve` and `hermite` want integer arrays and are exact. Results too large for 64 bits are arrays of Python
   integers (`dtype=object`).
 * **Threads.** Other Python threads run during the computation, and a `Stream` may be shared.
 
-* **Your functions.** An exception raised inside the `f` given to `nonlinear`, or inside a `LinearOperator`, stops the computation and
+* **Your functions.** An exception raised inside the `f` given to `nonlinear` or `minimize`, or inside a `LinearOperator`, stops the computation and
   reaches you unchanged.
 
 ## When to use it
