@@ -1,0 +1,328 @@
+"""Sparse matrices and iterative methods."""
+
+from __future__ import annotations
+
+import ctypes
+import operator
+from typing import NamedTuple
+
+import numpy as np
+from numpy.typing import ArrayLike
+
+from ._capi import (
+    Callback,
+    Int,
+    Product,
+    check,
+    integer_pointer,
+    lib,
+    matrix,
+    output,
+    pointer,
+    tolerance,
+    vector,
+    view,
+)
+from ._functions import Solution, _limit, _positive
+
+_PIVOTING = {"sparse": 0, "largest": 1}  # ABSP_PIVOT_...
+_METHODS = {  # ABSP_CG, ...
+    "cg": 0, "gmres": 1, "lsqr": 2, "craig": 3, "abs-cg": 4, "abs-gmres": 5, "abs-lsqr": 6, "abs-craig": 7,
+}  # fmt: skip
+
+
+class KrylovSolution(NamedTuple):
+    """Result of :func:`krylov`."""
+
+    #: the solution
+    x: np.ndarray
+    #: iterations performed
+    iterations: int
+    #: ``||b - A x|| / ||b||``, or ``||A'(b - A x)|| / ||A'b||`` for the two LSQR, computed from ``x``
+    residual: float
+    #: the same quantity as seen by the method, at the start and after each iteration
+    history: np.ndarray
+
+
+class SparseKktSolution(NamedTuple):
+    """Result of :func:`sparse_kkt`."""
+
+    #: the minimiser
+    x: np.ndarray
+    #: Lagrange multipliers, one per constraint: ``G x + C' multipliers = g``
+    multipliers: np.ndarray
+    #: number of independent constraints
+    rank: int
+    #: iterations of the conjugate gradients
+    iterations: int
+
+
+def choice(value: str, names: dict[str, int], what: str) -> int:
+    """The number that the C library uses for a name."""
+    try:
+        return names[value]
+    except (KeyError, TypeError):
+        raise ValueError(f"{what} must be one of {', '.join(map(repr, names))}, not {value!r}") from None
+
+
+def _rows(value, name: str) -> tuple[tuple[int, int], np.ndarray, np.ndarray, np.ndarray]:
+    """Size and the three arrays (row_ptr, col, val) of a matrix, sparse (SciPy) or not."""
+    if hasattr(value, "tocsr"):  # any sparse matrix or array of SciPy, which is not imported here
+        if len(value.shape) != 2:
+            raise ValueError(f"{name} must have 2 dimensions, not {len(value.shape)}")
+        S = value.tocsr()
+        row_ptr, col, val, shape = S.indptr, S.indices, vector(S.data, name, S.data.size), S.shape
+    else:
+        M = matrix(value, name)
+        i, col = np.nonzero(M)  # in the order of the rows
+        row_ptr = np.concatenate([[0], np.cumsum(np.bincount(i, minlength=M.shape[0]))])
+        val, shape = M[i, col], M.shape
+    return (
+        (int(shape[0]), int(shape[1])),
+        np.ascontiguousarray(row_ptr, np.int64),
+        np.ascontiguousarray(col, np.int64),
+        np.ascontiguousarray(val, np.float64),
+    )
+
+
+def sparse_solve(
+    A,
+    b: ArrayLike,
+    *,
+    pivoting: str = "sparse",
+    dep_tol: float | None = None,
+    res_tol: float | None = None,
+) -> Solution:
+    """Solve ``A x = b`` for a sparse matrix of any shape and rank, with the implicit LX algorithm.
+
+    As :func:`solve`, it returns a basic solution and the rank.  The solution is checked in all the equations.
+
+    The memory depends on the matrix and on the order of the equations: it is small for a band matrix, and in the
+    worst case that of a dense ``n x n`` matrix.  For a large *square nonsingular* system
+    ``scipy.sparse.linalg.spsolve`` is much faster.
+
+    Parameters
+    ----------
+    A : (m, n) sparse matrix or array of SciPy, or anything accepted by :func:`solve`
+    b : (m,) array
+    pivoting : {"sparse", "largest"}
+        ``"sparse"`` saves memory, and is replaced by ``"largest"`` if the check of the solution fails.
+    dep_tol, res_tol : float, optional
+        As in :func:`solve`, but the default ``dep_tol`` is ``1e-10``.
+
+    Returns
+    -------
+    Solution
+        The pair ``(x, rank)``.
+
+    Raises
+    ------
+    IncompatibleError
+        The equations contradict each other.
+    NotConvergedError
+        Rounding errors were too large: ``result`` does not satisfy all the equations.
+
+    Examples
+    --------
+    >>> import abspack
+    >>> abspack.sparse_solve([[4, 0, 1], [0, 3, 0]], [4, 6]).rank
+    2
+    """
+    (m, n), row_ptr, col, val = _rows(A, "A")
+    b = vector(b, "b", m)
+    x, rank = output(n), Int()
+    status = lib.absp_dsparse_solve(
+        m, n, integer_pointer(row_ptr), integer_pointer(col), pointer(val), pointer(b),
+        choice(pivoting, _PIVOTING, "pivoting"), tolerance(dep_tol, "dep_tol"), tolerance(res_tol, "res_tol"),
+        pointer(x), ctypes.byref(rank), None,
+    )  # fmt: skip
+    result = Solution(x, rank.value)
+    check(status, None if status == 1 else result)  # incompatible: x is not meaningful
+    return result
+
+
+def _stored(method: str, restart, reorthogonalize) -> int:
+    """The argument ``restart`` of the C function, which has two meanings."""
+    if method in ("cg", "craig"):
+        if restart is not None:
+            raise ValueError(f"{method!r} has no restart")
+        if reorthogonalize is True:
+            return -1  # all of them
+        return 0 if reorthogonalize is False else _limit(reorthogonalize)
+    if reorthogonalize is not False:
+        raise ValueError("reorthogonalize is only for 'cg' and 'craig'")
+    if method == "lsqr" and restart is not None:
+        raise ValueError("'lsqr' has no restart")
+    return _limit(restart)
+
+
+def krylov(
+    A,
+    b: ArrayLike,
+    method: str,
+    *,
+    tol: float = 1e-8,
+    max_iter: int | None = None,
+    restart: int | None = None,
+    reorthogonalize: bool | int = False,
+) -> KrylovSolution:
+    """Solve ``A x = b``, or a least-squares problem, by an iterative method that starts from ``x = 0``.
+
+    ================  ==========================================  =====================  ===================
+    method            problem                                     products per iteration  vectors stored
+    ================  ==========================================  =====================  ===================
+    ``"cg"``          ``A`` symmetric positive definite           1                      none
+    ``"gmres"``       ``A`` square                                1                      1 per iteration
+    ``"lsqr"``        least squares, any shape                    2                      none
+    ``"craig"``       minimum norm, any shape, compatible system  2                      none
+    ``"abs-cg"``      as ``"cg"``                                 1                      2 per iteration
+    ``"abs-gmres"``   as ``"gmres"``                              2                      2 per iteration
+    ``"abs-lsqr"``    as ``"lsqr"``                               3                      2 per iteration
+    ``"abs-craig"``   as ``"craig"``                              3                      4 per iteration
+    ================  ==========================================  =====================  ===================
+
+    The ``abs-`` methods are the others written as members of the ABS class.  With exact arithmetic they would
+    give the same points; with rounding they often need fewer iterations on ill-conditioned problems, because every
+    direction is corrected against all the previous ones.  ``"cg"`` with ``reorthogonalize=True`` has a similar
+    effect at a lower cost.
+
+    Parameters
+    ----------
+    A : matrix, sparse matrix or operator
+        An array, a sparse matrix of SciPy, or an object with ``shape``, ``matvec(x)`` and, for the methods other than
+        ``"cg"``, ``"abs-cg"`` and ``"gmres"``, ``rmatvec(x)``, such as ``scipy.sparse.linalg.LinearOperator``.
+        For the two CG the symmetry is not checked.
+    b : (m,) array
+    method : str
+    tol : float
+        Value of ``residual`` at which the iteration stops.  ``"lsqr"`` also stops when ``||b - A x|| <= tol ||b||``.
+    max_iter : int, optional
+        By default ``2 n``, and ``2 max(m, n)`` for the two Craig.
+    restart : int, optional
+        For ``"gmres"`` and the ``abs-`` methods: iterations after which the stored vectors are forgotten.  It limits the
+        memory, and may slow down or prevent convergence.
+    reorthogonalize : bool or int
+        For ``"cg"`` and ``"craig"``: correct each residual against all the previous ones, or the latest few.
+
+    Returns
+    -------
+    KrylovSolution
+        ``(x, iterations, residual, history)``.
+
+    Raises
+    ------
+    NotConvergedError
+        ``result`` is the last point (the best one for the ``abs-`` methods).  The residual is computed again from ``x``
+        before declaring success.
+    NotPositiveDefiniteError
+        ``"cg"`` found that the matrix is not positive definite.
+
+    Examples
+    --------
+    >>> import abspack
+    >>> r = abspack.krylov([[4, 1], [1, 3]], [5, 4], "cg")
+    >>> r.x.round(6), r.iterations
+    (array([1., 1.]), 2)
+    """
+    number = choice(method, _METHODS, "method")
+    callback = None
+    if hasattr(A, "matvec") and not hasattr(A, "tocsr"):
+        m, n = map(operator.index, A.shape)
+
+        def product(transposed, x, y, _):
+            size, name, apply = (n, "rmatvec", A.rmatvec) if transposed else (m, "matvec", A.matvec)
+            view(y, size)[:] = vector(np.ravel(apply(view(x, m if transposed else n).copy())), name, size)
+
+        callback = Callback(Product, product)
+        function, data = lib.absp_dkrylov, (callback.pointer, None)
+    else:
+        (m, n), *arrays = _rows(A, "A")
+        function = lib.absp_dsparse_krylov
+        data = integer_pointer(arrays[0]), integer_pointer(arrays[1]), pointer(arrays[2])
+    b = vector(b, "b", m)
+    if m == 0 or n == 0:
+        raise ValueError("A must have at least one row and one column")
+    if m != n and method in ("cg", "abs-cg", "gmres", "abs-gmres"):
+        raise ValueError(f"{method!r} needs a square matrix, not {m} x {n}")
+    # The default of the library, needed here to know the size of the history.
+    steps = _limit(max_iter) or 2 * (max(m, n) if "craig" in method else n)
+    x, iterations, residual, history = output(n), Int(), ctypes.c_double(), output(steps + 1)
+    status = function(
+        number, m, n, *data, pointer(b), _positive(tol), steps, _stored(method, restart, reorthogonalize),
+        pointer(x), ctypes.byref(iterations), ctypes.byref(residual), pointer(history),
+    )  # fmt: skip
+    if callback:
+        callback.raise_error()
+    result = KrylovSolution(x, iterations.value, residual.value, history[: iterations.value + 1].copy())
+    check(status, result)
+    return result
+
+
+def sparse_kkt(
+    G,
+    g: ArrayLike,
+    C=None,
+    c: ArrayLike | None = None,
+    *,
+    tol: float = 1e-10,
+    dep_tol: float | None = None,
+    max_iter: int | None = None,
+) -> SparseKktSolution:
+    """Sparse quadratic programming with many unknowns and **few** equality constraints::
+
+        minimise  1/2 x'G x - g'x     subject to   C x = c
+
+    Note the **minus** sign before ``g``, as in :func:`kkt`.  The method is the conjugate gradient one, projected on the
+    constraints by Huang's method.  Besides the matrices it stores about ``2 k n`` numbers, for ``k`` constraints.
+
+    Parameters
+    ----------
+    G : (n, n) sparse matrix or array of SciPy, or an array
+        Symmetric, and positive definite on the null space of ``C``.
+    g : (n,) array
+    C, c : (k, n) sparse matrix or array, and (k,) array, optional
+        The constraints; they may be redundant.  Give both or neither.
+    tol : float
+        Projected residual at which the iteration stops, relative to the projections of ``g`` and of ``G x``
+        at the starting point.
+    dep_tol : float, optional
+        As in :func:`solve`, for the constraints.  Default ``1e-10``.
+    max_iter : int, optional
+        By default ``n``.
+
+    Returns
+    -------
+    SparseKktSolution
+        ``(x, multipliers, rank, iterations)``.
+
+    Raises
+    ------
+    IncompatibleError
+        The constraints contradict each other.
+    NotPositiveDefiniteError
+        ``G`` is not positive definite on the null space of ``C``.
+    NotConvergedError
+        ``result`` is the last point, which satisfies the constraints.
+    """
+    (n, columns), *G_arrays = _rows(G, "G")
+    if n != columns or n == 0:
+        raise ValueError(f"G must be square and not empty, not {n} x {columns}")
+    g = vector(g, "g", n)
+    if (C is None) != (c is None):
+        raise ValueError("C and c must be given together")
+    (k, columns), *C_arrays = _rows(np.empty((0, n)) if C is None else C, "C")
+    if columns != n:
+        raise ValueError(f"C must have {n} columns, not {columns}")
+    c = np.empty(0) if c is None else vector(c, "c", k)
+    x, multipliers, rank, iterations = output(n), output(k), Int(), Int()
+    status = lib.absp_dsparse_kkt(
+        n, k, integer_pointer(G_arrays[0]), integer_pointer(G_arrays[1]), pointer(G_arrays[2]), pointer(g),
+        integer_pointer(C_arrays[0]), integer_pointer(C_arrays[1]), pointer(C_arrays[2]), pointer(c),
+        _positive(tol), tolerance(dep_tol, "dep_tol"), _limit(max_iter),
+        pointer(x), pointer(multipliers), ctypes.byref(rank), ctypes.byref(iterations),
+    )  # fmt: skip
+    if status == -5:
+        raise ValueError("G must be symmetric")
+    result = SparseKktSolution(x, multipliers, rank.value, iterations.value)
+    check(status, result if status == 3 else None)
+    return result

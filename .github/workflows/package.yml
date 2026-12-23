@@ -35,7 +35,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install build pytest "${{ matrix.numpy }}"
+      - run: python -m pip install build pytest scipy "${{ matrix.numpy }}"
       - run: python -m build --sdist
       - run: python -m pip install dist/*.tar.gz
       - run: python -m pytest tests

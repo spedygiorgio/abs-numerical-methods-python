@@ -1,21 +1,26 @@
 """ABSPACK 2 for Python: the ABS (Abaffy-Broyden-Spedicato) methods.
 
-=================  ==================================================================
-``solve``          ``A x = b`` for a matrix of any shape and rank
-``minnorm``        the same, choosing the solution of minimum norm
-``lstsq``          least squares
-``lstsq_refined``  the same, or a square system, correct to about 15 digits
-``nullspace``      basis of the null space
-``rank``           numerical rank
-``kkt``            quadratic programming with equality constraints
-``qp``             quadratic programming with equations and inequalities
-``feasible``       a point that satisfies equations and inequalities, or a proof that none exists
-``lp``             linear programming
-``stochastic``     the law of the solution of a system with a random right-hand side
-``isolve``         all the integer solutions of ``A x = b``, exact
-``hermite``        Hermite normal form of an integer matrix, exact
-``Stream``         equations that arrive one at a time, and can be removed or changed
-=================  ==================================================================
+===================  ==================================================================
+``solve``            ``A x = b`` for a matrix of any shape and rank
+``minnorm``          the same, choosing the solution of minimum norm
+``lstsq``            least squares
+``lstsq_refined``    the same, or a square system, correct to about 15 digits
+``nullspace``        basis of the null space
+``rank``             numerical rank
+``kkt``              quadratic programming with equality constraints
+``qp``               quadratic programming with equations and inequalities
+``feasible``         a point that satisfies equations and inequalities, or a proof that none exists
+``lp``               linear programming
+``stochastic``       the law of the solution of a system with a random right-hand side
+``sparse_solve``     ``A x = b`` for a sparse matrix of any shape and rank
+``krylov``           iterative methods: CG, GMRES, LSQR, Craig and their ABS forms
+``sparse_kkt``       sparse quadratic programming with few equality constraints
+``nonlinear``        systems of nonlinear equations
+``nonlinear_lstsq``  nonlinear least squares
+``isolve``           all the integer solutions of ``A x = b``, exact
+``hermite``          Hermite normal form of an integer matrix, exact
+``Stream``           equations that arrive one at a time, and can be removed or changed
+===================  ==================================================================
 
 The inputs are anything NumPy can turn into an array of numbers and are never modified.
 """
@@ -52,6 +57,8 @@ from ._functions import (
     stochastic,
 )
 from ._integers import HermiteForm, IntegerSolution, hermite, isolve
+from ._nonlinear import NonlinearLstsqSolution, NonlinearSolution, nonlinear, nonlinear_lstsq
+from ._sparse import KrylovSolution, SparseKktSolution, krylov, sparse_kkt, sparse_solve
 from ._stream import Stream
 
 __version__ = _version("abspack")
@@ -73,7 +80,10 @@ __all__ = [
     "IncompatibleError",
     "IntegerSolution",
     "KktSolution",
+    "KrylovSolution",
     "LpSolution",
+    "NonlinearLstsqSolution",
+    "NonlinearSolution",
     "NoIntegerSolutionError",
     "NotConvergedError",
     "NotPositiveDefiniteError",
@@ -81,20 +91,26 @@ __all__ = [
     "RefinedSolution",
     "SingularError",
     "Solution",
+    "SparseKktSolution",
     "StochasticSolution",
     "Stream",
     "feasible",
     "hermite",
     "isolve",
     "kkt",
+    "krylov",
     "library_info",
     "lp",
     "lstsq",
     "lstsq_refined",
     "minnorm",
+    "nonlinear",
+    "nonlinear_lstsq",
     "nullspace",
     "qp",
     "rank",
     "solve",
+    "sparse_kkt",
+    "sparse_solve",
     "stochastic",
 ]
