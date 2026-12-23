@@ -28,5 +28,13 @@ class SingularError(AbspackError):
     """The minimiser does not exist or is not unique."""
 
 
+class NotPositiveDefiniteError(AbspackError):
+    """The matrix of the quadratic form is not positive definite."""
+
+
+class NoIntegerSolutionError(IncompatibleError):
+    """The equations have real solutions, but no integer one."""
+
+
 class NotConvergedError(AbspackError):
     """The iteration stopped before reaching the tolerance; ``result`` is the best point found."""

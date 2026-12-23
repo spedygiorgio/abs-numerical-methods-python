@@ -7,18 +7,48 @@
 ``nullspace``   basis of the null space
 ``rank``        numerical rank
 ``kkt``         quadratic programming with equality constraints
+``qp``          quadratic programming with equations and inequalities
+``feasible``    a point that satisfies equations and inequalities, or a proof that none exists
 ``lp``          linear programming
-``Stream``      equations that arrive one at a time
+``stochastic``  the law of the solution of a system with a random right-hand side
+``isolve``      all the integer solutions of ``A x = b``, exact
+``hermite``     Hermite normal form of an integer matrix, exact
+``Stream``      equations that arrive one at a time, and can be removed or changed
 ==============  ==================================================================
 
-The inputs are anything NumPy can turn into an array of real numbers and are never modified.
+The inputs are anything NumPy can turn into an array of numbers and are never modified.
 """
 
 from importlib.metadata import version as _version
 
 from ._capi import lib as _lib
-from ._errors import AbspackError, IncompatibleError, NotConvergedError, SingularError
-from ._functions import KktSolution, LpSolution, Solution, kkt, lp, lstsq, minnorm, nullspace, rank, solve
+from ._errors import (
+    AbspackError,
+    IncompatibleError,
+    NoIntegerSolutionError,
+    NotConvergedError,
+    NotPositiveDefiniteError,
+    SingularError,
+)
+from ._functions import (
+    Certificate,
+    KktSolution,
+    LpSolution,
+    QpSolution,
+    Solution,
+    StochasticSolution,
+    feasible,
+    kkt,
+    lp,
+    lstsq,
+    minnorm,
+    nullspace,
+    qp,
+    rank,
+    solve,
+    stochastic,
+)
+from ._integers import HermiteForm, IntegerSolution, hermite, isolve
 from ._stream import Stream
 
 __version__ = _version("abspack")
@@ -35,19 +65,31 @@ def library_info() -> dict[str, str]:
 
 __all__ = [
     "AbspackError",
+    "Certificate",
+    "HermiteForm",
     "IncompatibleError",
+    "IntegerSolution",
     "KktSolution",
     "LpSolution",
+    "NoIntegerSolutionError",
     "NotConvergedError",
+    "NotPositiveDefiniteError",
+    "QpSolution",
     "SingularError",
     "Solution",
+    "StochasticSolution",
     "Stream",
+    "feasible",
+    "hermite",
+    "isolve",
     "kkt",
     "library_info",
     "lp",
     "lstsq",
     "minnorm",
     "nullspace",
+    "qp",
     "rank",
     "solve",
+    "stochastic",
 ]

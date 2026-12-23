@@ -10,7 +10,7 @@ import pytest
 import abspack
 
 
-@pytest.mark.parametrize("kind", ["basic", "minnorm"])
+@pytest.mark.parametrize("kind", ["basic", "minnorm", "editable"])
 def test_stream(kind):
     rng = np.random.default_rng(3)
     A, b = rng.standard_normal((6, 9)), rng.standard_normal(6)
@@ -42,6 +42,66 @@ def test_stream_up_to_full_rank():
         s.add(np.eye(3)[i], i)
     np.testing.assert_array_equal(s.x, [0, 1, 2])
     assert s.nullspace().shape == (3, 0)
+
+
+def test_editable_stream():
+    """Additions, removals and changes in random order, against a copy of the equations changed by NumPy."""
+    rng = np.random.default_rng(5)
+    n = 10
+    s, A, b = abspack.Stream(n, "editable"), np.empty((0, n)), np.empty(0)
+    for _ in range(600):
+        k, choice = len(b), rng.random()
+        if k < 3 or (k < n - 2 and choice < 0.3):
+            a, beta = rng.standard_normal(n), rng.standard_normal()
+            assert s.add(a, beta) is True
+            A, b = np.vstack([A, a]), np.append(b, beta)
+        elif choice < 0.55:
+            i = int(rng.integers(k))
+            s.remove(i)
+            A, b = np.delete(A, i, axis=0), np.delete(b, i)
+        elif choice < 0.75:  # another row in the place of row i
+            i = int(rng.integers(k))
+            new = rng.standard_normal(n)
+            assert s.rank_one(np.eye(k)[i], new - A[i]) is None
+            A[i] = new
+        elif choice < 0.95:  # another column in the place of column j
+            j, new = int(rng.integers(n)), rng.standard_normal(k)
+            assert s.rank_one(new - A[:, j], np.eye(n)[j]) is None
+            A[:, j] = new
+        else:
+            b = rng.standard_normal(k)
+            s.set_rhs(b)
+        x = s.x
+        assert s.rank == len(b) and np.count_nonzero(x) <= len(b)  # a basic solution
+        np.testing.assert_allclose(A @ x, b, atol=1e-10 * (1 + abs(x).max()))
+    np.testing.assert_allclose(A @ s.nullspace(), 0, atol=1e-9)
+
+
+def test_editable_stream_rank_drop():
+    s = abspack.Stream(2, "editable")
+    s.add([1, 0], 1), s.add([0, 1], 2)
+    with pytest.raises(abspack.IncompatibleError):  # the second would become x = 2
+        s.rank_one([0, 1], [1, -1])
+    np.testing.assert_array_equal(s.x, [1, 2])
+    s.set_rhs([1, 1])
+    assert s.rank_one([0, 1], [1, -1]) in (0, 1)  # now it becomes x = 1, like the first
+    assert s.rank == 1
+    np.testing.assert_array_equal(s.x, [1, 0])
+
+
+def test_editable_stream_wrong_arguments():
+    for kind in ("basic", "minnorm"):
+        with pytest.raises(TypeError, match="editable"):
+            abspack.Stream(2, kind).remove(0)
+    s = abspack.Stream(2, "editable")
+    s.add([1, 1], 1)
+    for i in (1, -1):
+        with pytest.raises(IndexError):
+            s.remove(i)
+    with pytest.raises(ValueError, match="u must have 1 elements"):
+        s.rank_one([1, 2], [1, 2])
+    with pytest.raises(ValueError, match="b must have 1 elements"):
+        s.set_rhs([1, 2])
 
 
 def test_stream_wrong_arguments():

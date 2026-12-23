@@ -17,7 +17,13 @@ from pathlib import Path
 
 import numpy as np
 
-from ._errors import IncompatibleError, NotConvergedError, SingularError
+from ._errors import (
+    IncompatibleError,
+    NoIntegerSolutionError,
+    NotConvergedError,
+    NotPositiveDefiniteError,
+    SingularError,
+)
 
 # ---- loading ------------------------------------------------------------------------------------
 
@@ -44,7 +50,9 @@ Int = ctypes.c_int64  # absp_int
 _int, _dbl, _str = ctypes.c_int, ctypes.c_double, ctypes.c_char_p
 _D = ctypes.POINTER(ctypes.c_double)  # const double * and double *
 _I = ctypes.POINTER(Int)  # absp_int *
-_H = ctypes.c_void_p  # absp_dstream *
+_H = ctypes.c_void_p  # absp_dstream * and absp_integers *
+_L = ctypes.POINTER(ctypes.c_int64)  # int64_t *, the entries of integer matrices
+_HH = ctypes.POINTER(_H)
 
 
 def _declare(name: str, result, *arguments) -> None:
@@ -62,14 +70,28 @@ _declare("absp_dlstsq", _int, *_system, _dbl, _D, Int, _I)
 _declare("absp_dnullspace", _int, Int, Int, _D, Int, _dbl, _D, Int, _I)
 _declare("absp_dkkt", _int, Int, Int, _D, Int, _D, _D, Int, _D, _dbl, _dbl, _D, _D, _I)
 _declare("absp_dlp", _int, Int, Int, _D, Int, _D, _D, _D, _dbl, Int, _D, _D, _D, _I)
-_declare("absp_dstream_create", _int, _int, Int, _dbl, _dbl, ctypes.POINTER(_H))
+_constraints = (_D, Int, _D, _D, Int, _D)  # A, lda, b, C, ldc, d
+_declare("absp_dqp", _int, Int, Int, Int, _D, Int, _D, *_constraints, _dbl, _dbl, Int, _D, _D, _D, _I)
+_declare("absp_dfeasible", _int, Int, Int, Int, *_constraints, _dbl, _dbl, Int, _D, _D, _D, _D)
+_declare("absp_dstochastic", _int, _int, Int, Int, _D, Int, _D, _D, Int, _D, _D, Int, _dbl, _dbl, _dbl,
+         _D, _D, Int, _D, Int, _I)
+_declare("absp_dstream_create", _int, _int, Int, _dbl, _dbl, _HH)
 _declare("absp_dstream_add", _int, _H, _D, Int, _dbl, ctypes.POINTER(_int))
 _declare("absp_dstream_solution", _int, _H, _D, _I)
 _declare("absp_dstream_nullspace", _int, _H, _D, Int)
+_declare("absp_dstream_remove", _int, _H, Int)
+_declare("absp_dstream_rank_one", _int, _H, _D, _D, _I)
+_declare("absp_dstream_set_rhs", _int, _H, _D)
 _declare("absp_dstream_free", None, _H)
+_declare("absp_isolve", _int, Int, Int, _L, Int, _L, _int, _HH, _HH, _I, _I)
+_declare("absp_ihermite", _int, Int, Int, _L, Int, _int, _HH, _HH, _I, _I)
+_declare("absp_integers_size", _int, _H, _I, _I)
+_declare("absp_integers_get", _int, _H, _L, Int)
+_declare("absp_integers_text", _int, _H, Int, Int, ctypes.c_char_p, Int, _I)
+_declare("absp_integers_free", None, _H)
 
-if lib.absp_version() // 10000 != 2:
-    raise ImportError(f"abspack needs version 2 of the compiled library, found {lib.absp_version()}")
+if not 20100 <= lib.absp_version() < 30000:
+    raise ImportError(f"abspack needs version 2.1 or a later 2.x of the compiled library, found {lib.absp_version()}")
 
 # ---- arrays -------------------------------------------------------------------------------------
 
@@ -105,6 +127,60 @@ def vector(value, name: str, size: int) -> np.ndarray:
     return array
 
 
+def integers(value, name: str, ndim: int) -> np.ndarray:
+    """Array of 64-bit integers stored by columns.
+
+    Real numbers are refused even when they have no decimals: above 2**53 they may already have been rounded,
+    and the integer functions promise exact results.
+    """
+    array = np.asarray(value)
+    found = array.dtype
+    if array.dtype.kind == "f" and not isinstance(value, np.ndarray):
+        array = np.asarray(value, object)  # NumPy makes reals of a list of integers beyond 64 bits
+    if array.size == 0:
+        array = array.astype(np.int64)  # an empty list becomes an array of reals
+    elif array.dtype.kind == "O" and all(isinstance(t, (int, np.integer)) for t in array.flat):
+        pass  # Python integers too large for NumPy, or a result of isolve: converted below if they fit
+    elif array.dtype.kind not in "biu":
+        raise TypeError(f"{name} must contain integers, not {found}")
+    if array.ndim != ndim:
+        raise ValueError(f"{name} must have {ndim} dimension{'s' * (ndim > 1)}, not {array.ndim}")
+    if array.dtype.kind in "Ou" and array.size and not -(2**63) <= int(array.min()) <= int(array.max()) < 2**63:
+        raise ValueError(f"{name} has entries that do not fit in 64 bits")
+    return np.require(array.astype(np.int64, copy=False), np.int64, ["F_CONTIGUOUS", "ALIGNED"])
+
+
+def integer_pointer(array: np.ndarray):
+    """Address of an array of integers for C."""
+    return array.ctypes.data_as(_L)
+
+
+def take_integers(handle: ctypes.c_void_p) -> np.ndarray:
+    """Matrix held by an ``absp_integers`` object, which is released.
+
+    The array contains 64-bit integers if they are enough, otherwise Python integers (``dtype=object``).
+    """
+    try:
+        rows, columns = Int(), Int()
+        check(lib.absp_integers_size(handle, ctypes.byref(rows), ctypes.byref(columns)))
+        shape = rows.value, columns.value
+        small = np.zeros(shape, np.int64, order="F")
+        status = lib.absp_integers_get(handle, integer_pointer(small), leading(shape[0]))
+        if status != 6:  # ABSP_TOO_LARGE
+            check(status)
+            return small
+        large = np.empty(shape, object, order="F")
+        length = Int()
+        for i, j in np.ndindex(shape):
+            check(lib.absp_integers_text(handle, i, j, None, 0, ctypes.byref(length)))
+            text = ctypes.create_string_buffer(length.value + 1)
+            check(lib.absp_integers_text(handle, i, j, text, len(text), None))
+            large[i, j] = int(text.value)
+        return large
+    finally:
+        lib.absp_integers_free(handle)
+
+
 def output(*shape: int) -> np.ndarray:
     """Array for a result.  It starts from NaN: something never written cannot pass for a number."""
     return np.full(shape, np.nan, order="F")
@@ -132,7 +208,13 @@ def tolerance(value: float | None, name: str) -> float:
 
 # ---- status codes -------------------------------------------------------------------------------
 
-_PROBLEM = {1: IncompatibleError, 2: SingularError, 3: NotConvergedError}
+_PROBLEM = {
+    1: IncompatibleError,
+    2: SingularError,
+    3: NotConvergedError,
+    4: NotPositiveDefiniteError,
+    5: NoIntegerSolutionError,
+}
 
 
 def check(status: int, result=None) -> None:
