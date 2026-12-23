@@ -23,6 +23,7 @@ from ._errors import (
     NotConvergedError,
     NotPositiveDefiniteError,
     SingularError,
+    UnboundedError,
 )
 
 # ---- loading ------------------------------------------------------------------------------------
@@ -49,6 +50,7 @@ lib = _load()
 Int = ctypes.c_int64  # absp_int
 _int, _dbl, _str = ctypes.c_int, ctypes.c_double, ctypes.c_char_p
 _D = ctypes.POINTER(ctypes.c_double)  # const double * and double *
+_F = ctypes.POINTER(ctypes.c_float)  # the same for float
 _I = ctypes.POINTER(Int)  # absp_int *
 _H = ctypes.c_void_p  # absp_dstream * and absp_integers *
 _L = ctypes.POINTER(ctypes.c_int64)  # int64_t *, the entries of integer matrices
@@ -63,12 +65,15 @@ def _declare(name: str, result, *arguments) -> None:
 _declare("absp_version", _int)
 _declare("absp_blas", _str)
 _declare("absp_last_error", _str)
-_system = (Int, Int, Int, _D, Int, _D, Int)  # m, n, nrhs, A, lda, B, ldb
-_declare("absp_dsolve", _int, *_system, _dbl, _dbl, _D, Int, _I)
-_declare("absp_dminnorm", _int, *_system, _dbl, _dbl, _D, Int, _I)
-_declare("absp_dlstsq", _int, *_system, _dbl, _D, Int, _I)
-_declare("absp_dlstsq_refined", _int, *_system, _dbl, _D, Int, _I, _D)
-_declare("absp_dnullspace", _int, Int, Int, _D, Int, _dbl, _D, Int, _I)
+# The same four functions for every type of number.  Complex numbers are pairs of reals, as in NumPy.
+_LETTERS = {np.dtype(t): letter for t, letter in ((np.float32, "s"), (np.float64, "d"), (np.complex64, "c"), (np.complex128, "z"))}
+for _letter, _P in (("s", _F), ("d", _D), ("c", _F), ("z", _D)):
+    _system = (Int, Int, Int, _P, Int, _P, Int)  # m, n, nrhs, A, lda, B, ldb
+    _declare(f"absp_{_letter}solve", _int, *_system, _dbl, _dbl, _P, Int, _I)
+    _declare(f"absp_{_letter}minnorm", _int, *_system, _dbl, _dbl, _P, Int, _I)
+    _declare(f"absp_{_letter}lstsq", _int, *_system, _dbl, _P, Int, _I)
+    _declare(f"absp_{_letter}nullspace", _int, Int, Int, _P, Int, _dbl, _P, Int, _I)
+_declare("absp_dlstsq_refined", _int, Int, Int, Int, _D, Int, _D, Int, _dbl, _D, Int, _I, _D)
 _declare("absp_dkkt", _int, Int, Int, _D, Int, _D, _D, Int, _D, _dbl, _dbl, _D, _D, _I)
 _declare("absp_dlp", _int, Int, Int, _D, Int, _D, _D, _D, _dbl, Int, _D, _D, _D, _I)
 _constraints = (_D, Int, _D, _D, Int, _D)  # A, lda, b, C, ldc, d
@@ -90,10 +95,11 @@ _declare("absp_integers_size", _int, _H, _I, _I)
 _declare("absp_integers_get", _int, _H, _L, Int)
 _declare("absp_integers_text", _int, _H, Int, Int, ctypes.c_char_p, Int, _I)
 _declare("absp_integers_free", None, _H)
-# Functions of the caller, in the order: absp_dproduct, absp_dequations, absp_dresiduals.
+# Functions of the caller, in the order: absp_dproduct, absp_dequations, absp_dresiduals, absp_dobjective.
 Product = ctypes.CFUNCTYPE(_int, _int, _D, _D, _H)  # transposed, x, y, data
 Equations = ctypes.CFUNCTYPE(_int, Int, _D, _D, _H)  # i, x, out, data
 Residuals = ctypes.CFUNCTYPE(_int, _D, _D, _D, _H)  # x, d, out, data
+Objective = ctypes.CFUNCTYPE(_int, _D, _D, _D, _H)  # x, f, gradient, data
 _rows = (_I, _I, _D)  # row_ptr, col, val
 _krylov = (_D, _dbl, Int, Int, _D, _I, _D, _D)  # b, tol, max_iter, restart, x, iterations, residual, history
 _declare("absp_dsparse_solve", _int, Int, Int, *_rows, _D, _int, _dbl, _dbl, _D, _I, _I)
@@ -102,6 +108,7 @@ _declare("absp_dkrylov", _int, _int, Int, Int, Product, _H, *_krylov)
 _declare("absp_dsparse_kkt", _int, Int, Int, *_rows, _D, *_rows, _D, _dbl, _dbl, Int, _D, _D, _I, _I)
 _declare("absp_dnonlinear", _int, _int, Int, _int, Equations, Equations, _H, _D, _int, _dbl, Int, _D, _D, _I, _I)
 _declare("absp_dnonlinear_lstsq", _int, _int, Int, Int, Residuals, _int, _H, _D, _dbl, Int, _D, _D, _I, _I)
+_declare("absp_dminimize", _int, Int, Int, Int, Objective, _int, _H, *_constraints, _D, _dbl, Int, _D, _D, _D, _D, _I, _I)
 
 if not 20200 <= lib.absp_version() < 30000:
     raise ImportError(f"abspack needs version 2.2 or a later 2.x of the compiled library, found {lib.absp_version()}")
@@ -109,32 +116,51 @@ if not 20200 <= lib.absp_version() < 30000:
 # ---- arrays -------------------------------------------------------------------------------------
 
 
-def _real(value, name: str, ndim: int) -> np.ndarray:
-    """Array of doubles with ``ndim`` dimensions, stored by columns; a copy is made only if necessary."""
+def _numbers(value, name: str, ndim: int, dtype: np.dtype) -> np.ndarray:
+    """Array of ``dtype`` with ``ndim`` dimensions, stored by columns; a copy is made only if necessary."""
     array = np.asarray(value)
-    if array.dtype.kind not in "biuf":  # booleans, integers, reals: no complex numbers, objects, texts
-        raise TypeError(f"{name} must contain real numbers, not {array.dtype}")
+    wanted = "biufc" if dtype.kind == "c" else "biuf"  # booleans, integers, reals: no objects, no texts
+    if array.dtype.kind not in wanted:
+        raise TypeError(f"{name} must contain {'' if dtype.kind == 'c' else 'real '}numbers, not {array.dtype}")
     if array.ndim != ndim:
         raise ValueError(f"{name} must have {ndim} dimension{'s' * (ndim > 1)}, not {array.ndim}")
-    array = np.require(array, np.float64, ["F_CONTIGUOUS", "ALIGNED"])
+    with np.errstate(over="ignore"):  # numbers too large for single precision: found just below
+        converted = np.require(array, dtype, ["F_CONTIGUOUS", "ALIGNED"])
     # The library checks this as well, but it cannot say the name that the argument has in Python.
-    if not np.isfinite(array).all():
-        raise ValueError(f"{name} contains NaN or infinity")
-    return array
+    if not np.isfinite(converted).all():
+        raise ValueError(f"{name} contains NaN or infinity" + (", or numbers too large for float32" if dtype.char in "fF" else ""))
+    return converted
 
 
-def matrix(value, name: str, rows: int | None = None, columns: int | None = None) -> np.ndarray:
+def number_type(dtype, *values) -> np.dtype:
+    """The type in which to compute.  Unless the user chooses, double precision: complex if a value is complex."""
+    if dtype is None:
+        return np.dtype(np.complex128 if any(np.asarray(v).dtype.kind == "c" for v in values) else np.float64)
+    dtype = np.dtype(dtype)
+    if dtype not in _LETTERS:
+        raise ValueError(f"dtype must be float32, float64, complex64 or complex128, not {dtype}")
+    return dtype
+
+
+def typed(operation: str, dtype: np.dtype):
+    """The C function for numbers of this type, for example ``absp_zsolve`` for complex128."""
+    return getattr(lib, f"absp_{_LETTERS[dtype]}{operation}")
+
+
+def matrix(
+    value, name: str, rows: int | None = None, columns: int | None = None, dtype: np.dtype = np.dtype(np.float64)
+) -> np.ndarray:
     """Input matrix, of the given size where one is given."""
-    array = _real(value, name, 2)
+    array = _numbers(value, name, 2, dtype)
     for wanted, found, what in ((rows, array.shape[0], "rows"), (columns, array.shape[1], "columns")):
         if wanted is not None and wanted != found:
             raise ValueError(f"{name} must have {wanted} {what}, not {found}")
     return array
 
 
-def vector(value, name: str, size: int) -> np.ndarray:
+def vector(value, name: str, size: int, dtype: np.dtype = np.dtype(np.float64)) -> np.ndarray:
     """Input vector of the given length."""
-    array = _real(value, name, 1)
+    array = _numbers(value, name, 1, dtype)
     if array.size != size:
         raise ValueError(f"{name} must have {size} elements, not {array.size}")
     return array
@@ -194,14 +220,14 @@ def take_integers(handle: ctypes.c_void_p) -> np.ndarray:
         lib.absp_integers_free(handle)
 
 
-def output(*shape: int) -> np.ndarray:
+def output(*shape: int, dtype: np.dtype = np.dtype(np.float64)) -> np.ndarray:
     """Array for a result.  It starts from NaN: something never written cannot pass for a number."""
-    return np.full(shape, np.nan, order="F")
+    return np.full(shape, np.nan, dtype, order="F")
 
 
 def pointer(array: np.ndarray | None):
     """Address of an array for C, or NULL.  The pointer keeps the array alive."""
-    return None if array is None else array.ctypes.data_as(_D)
+    return None if array is None else array.ctypes.data_as(_F if array.dtype.char in "fF" else _D)
 
 
 def view(address, size: int) -> np.ndarray:
@@ -258,6 +284,7 @@ _PROBLEM = {
     3: NotConvergedError,
     4: NotPositiveDefiniteError,
     5: NoIntegerSolutionError,
+    8: UnboundedError,
 }
 
 

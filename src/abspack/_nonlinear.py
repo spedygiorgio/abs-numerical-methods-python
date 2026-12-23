@@ -1,4 +1,4 @@
-"""Nonlinear equations and nonlinear least squares."""
+"""Nonlinear equations, nonlinear least squares, minimum of a function under linear constraints."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from typing import NamedTuple
 import numpy as np
 from numpy.typing import ArrayLike
 
-from ._capi import Callback, Equations, Int, Residuals, check, lib, output, pointer, vector, view
-from ._functions import _limit, _positive
+from ._capi import Callback, Equations, Int, Objective, Residuals, check, leading, lib, output, pointer, vector, view
+from ._functions import _limit, _pair, _positive
 from ._sparse import choice
 
 _METHODS = {"implicit_lu": 0, "huang": 1, "newton": 2, "quasi_newton": 3}  # ABSP_NL_...
@@ -37,6 +37,23 @@ class NonlinearLstsqSolution(NamedTuple):
     x: np.ndarray
     #: sum of the squares of ``f(x)``
     sum_squares: float
+    #: iterations performed
+    iterations: int
+    #: calls of ``f``
+    evaluations: int
+
+
+class MinimizeSolution(NamedTuple):
+    """Result of :func:`minimize`: the multipliers satisfy ``gradient(x) + A'y + C'z = 0``."""
+
+    #: the minimiser
+    x: np.ndarray
+    #: multipliers of the equations ``A x = b``
+    y: np.ndarray
+    #: multipliers of the inequalities ``C x <= d``: never negative, zero where ``C x < d``
+    z: np.ndarray
+    #: ``f(x)``
+    value: float
     #: iterations performed
     iterations: int
     #: calls of ``f``
@@ -88,7 +105,8 @@ def nonlinear(
     method : {"implicit_lu", "huang", "newton", "quasi_newton"}
         ``"implicit_lu"`` is Brown's method, ``"huang"`` Brent's one; ``"newton"`` is there for comparison.
         ``"quasi_newton"`` computes the derivatives once and then corrects them: the cheapest iterations, but it fails
-        more often from a poor starting point.
+        more often from a poor starting point.  With ``componentwise=False`` it takes all the equations at the same point
+        (Broyden's method).
     componentwise : bool
         See ``f``.  The methods ``"implicit_lu"`` and ``"huang"`` evaluate the equations at different points: if each can be
         computed alone, this saves most of the work.  If they cannot and there is no ``jacobian``, ``"newton"`` needs
@@ -242,4 +260,100 @@ def nonlinear_lstsq(
     callback.raise_error()
     result = NonlinearLstsqSolution(x, total.value, iterations.value, evaluations.value)
     check(status, result)
+    return result
+
+
+def minimize(
+    f: Callable,
+    x0: ArrayLike,
+    gradient: Callable | None = None,
+    A: ArrayLike | None = None,
+    b: ArrayLike | None = None,
+    C: ArrayLike | None = None,
+    d: ArrayLike | None = None,
+    *,
+    tol: float = 1e-7,
+    max_iter: int | None = None,
+) -> MinimizeSolution:
+    """Minimise a smooth function of n unknowns under linear constraints::
+
+        minimise  f(x)     subject to   A x = b ,   C x <= d
+
+    An active-set method: the directions are given by Xia's form of the ABS matrix, with quasi-Newton (BFGS) updates.  The
+    point found is stationary, usually a *local* minimum.  For a quadratic ``f`` use :func:`qp`.
+
+    Parameters
+    ----------
+    f : callable
+        ``f(x)`` returns a number.  Where it is not defined it may return NaN: the step is then shortened.
+    x0 : (n,) array
+        Starting point.  If it does not satisfy the constraints, the nearest point that does is used.
+    gradient : callable, optional
+        ``gradient(x)`` returns the n derivatives.  Without it they are replaced by differences, ``2 n + 1`` calls of ``f`` per
+        point, which leave the constraints by up to ``1e-5`` of the largest ``|x_j|``.  With it, ``f`` is called only at points
+        that satisfy the constraints, apart from rounding errors.
+    A, b : (m, n) and (m,) arrays, optional
+        The equations.  Give both or neither.  Redundant rows are accepted.
+    C, d : (k, n) and (k,) arrays, optional
+        The inequalities ``C x <= d``, in the same form.  Write ``a'x >= beta`` as ``-a'x <= -beta``.
+    tol : float
+        Stationary when the largest element of ``gradient(x) + A'y + C'z`` is below ``tol`` times that of the gradient, or
+        when the decrease of ``f`` still expected is below ``tol**2 |f|``.
+    max_iter : int, optional
+        Default ``200 + 20 (n + k)``.
+
+    Returns
+    -------
+    MinimizeSolution
+        ``(x, y, z, value, iterations, evaluations)``.
+
+    Raises
+    ------
+    IncompatibleError
+        No point satisfies the constraints; :func:`feasible` gives a proof.
+    UnboundedError
+        ``f`` decreases without limit starting from ``result.x``.
+    NotConvergedError
+        ``result`` is the last point, and the message says why the method stopped.
+
+    An exception raised by ``f`` or ``gradient`` stops the computation and reaches the caller.
+
+    Examples
+    --------
+    The largest entropy of three probabilities (at least 1e-9, so that the logarithm exists) with mean 2.5:
+
+    >>> import abspack, numpy as np
+    >>> r = abspack.minimize(
+    ...     lambda p: p @ np.log(p), [0.2, 0.2, 0.6], lambda p: np.log(p) + 1,
+    ...     A=[[1, 1, 1], [1, 2, 3]], b=[1, 2.5], C=-np.eye(3), d=-1e-9 * np.ones(3),
+    ... )
+    >>> r.x.round(4)
+    array([0.1162, 0.2676, 0.6162])
+    """
+    x0 = _start(x0)
+    n = x0.size
+    A, b = _pair(A, b, n, "Ab")
+    C, d = _pair(C, d, n, "Cd")
+    m, k = A.shape[0], C.shape[0]
+
+    def call(x, value, slope, _):
+        point = view(x, n)
+        value[0] = _values(f(point.copy()), "f", ())
+        if slope:  # NULL when only the value is wanted
+            # Where f is not defined the library does not use the gradient, and the user's function might fail.
+            defined = np.isfinite(value[0])
+            view(slope, n)[:] = _values(gradient(point.copy()), "gradient", (n,)) if defined else np.nan
+
+    callback = Callback(Objective, call)
+    x, y, z = output(n), output(m), output(k)
+    value, iterations, evaluations = ctypes.c_double(), Int(), Int()
+    status = lib.absp_dminimize(
+        n, m, k, callback.pointer, int(gradient is not None), None,
+        pointer(A), leading(m), pointer(b), pointer(C), leading(k), pointer(d),
+        pointer(x0), _positive(tol), _limit(max_iter), pointer(x), pointer(y), pointer(z),
+        ctypes.byref(value), ctypes.byref(iterations), ctypes.byref(evaluations),
+    )  # fmt: skip
+    callback.raise_error()
+    result = MinimizeSolution(x, y, z, value.value, iterations.value, evaluations.value)
+    check(status, None if status == 1 else result)  # without a feasible point there is nothing to return
     return result

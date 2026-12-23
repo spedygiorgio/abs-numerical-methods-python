@@ -53,7 +53,9 @@ if(MSVC)
 endif()
 if(ABSPACK_BUNDLE_OPENBLAS)
   # The functions of this OpenBLAS have a prefix, so that they never clash with another BLAS.
-  target_compile_definitions(abspack PRIVATE dgemm_=scipy_dgemm_)
+  foreach(name sgemm_ dgemm_ cgemm_ zgemm_ dgemv_ dger_)   # all those called by src/blas.cpp of the library
+    target_compile_definitions(abspack PRIVATE ${name}=scipy_${name})
+  endforeach()
   # Look for OpenBLAS in the folder of the library itself.  (Windows does it by default.)
   set_target_properties(abspack PROPERTIES INSTALL_RPATH "$ORIGIN")
   install(FILES ${openblas_runtime} DESTINATION abspack/_lib COMPONENT python)

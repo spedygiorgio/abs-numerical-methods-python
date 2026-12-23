@@ -8,6 +8,14 @@ The first two numbers of the version are those of the C library inside the packa
 * `sparse_solve`, `krylov` and `sparse_kkt`: sparse matrices, those of SciPy included, and iterative methods. `krylov` also
   accepts a `LinearOperator`. SciPy is not required.
 * `nonlinear` and `nonlinear_lstsq`: nonlinear equations and nonlinear least squares, with functions written in Python.
+* `minimize`: minimum of a smooth function under linear equations and inequalities.
+* `solve`, `minnorm`, `lstsq`, `nullspace` and `rank` accept complex matrices, and compute in single precision with
+  `dtype="float32"` or `"complex64"`. Before, complex numbers were a `TypeError`.
+* `lp` recognises problems without a solution, and the exception carries the proof: `IncompatibleError` when no point satisfies
+  the constraints, the new `UnboundedError` when the objective decreases without limit. Before, both were
+  `NotConvergedError`: **programs that catch it for this purpose must be changed**.
+* Corrections and speed of the C library, see its changelog. Among them: `feasible` and `qp` gave wrong answers when all the data were
+  below about 1e-10.
 
 ## 2.1.0
 

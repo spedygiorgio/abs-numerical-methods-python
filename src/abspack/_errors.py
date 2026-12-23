@@ -28,6 +28,10 @@ class SingularError(AbspackError):
     """The minimiser does not exist or is not unique."""
 
 
+class UnboundedError(AbspackError):
+    """The objective decreases without limit: there is no minimum."""
+
+
 class NotPositiveDefiniteError(AbspackError):
     """The matrix of the quadratic form is not positive definite."""
 
