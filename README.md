@@ -1,0 +1,104 @@
+# abspack
+
+The **ABS (Abaffy-Broyden-Spedicato) methods** for Python: linear systems of any shape and rank, least squares,
+null spaces, quadratic and linear programming, and systems whose equations arrive one at a time. The package calls
+the compiled library ABSPACK 2 through its C interface and needs only NumPy.
+
+```python
+import numpy as np
+import abspack
+
+x, rank = abspack.solve([[2, 1], [1, -1]], [5, 1])      # x = [2, 1], rank = 2
+
+# One equation in three unknowns: not an error, the rank tells that the solution is not unique
+A, b = [[1, 1, 1]], [3]
+abspack.solve(A, b).x                                    # [3, 0, 0], a basic solution
+abspack.minnorm(A, b).x                                  # [1, 1, 1], the shortest solution
+abspack.nullspace(A)                                     # the directions in which x can move
+
+# Equations that arrive one at a time
+s = abspack.Stream(3, "minnorm")
+s.add([1, 1, 1], 3)                                      # True: a new equation
+s.add([2, 2, 2], 6)                                      # False: already implied
+s.x, s.rank                                              # [1, 1, 1], 1
+```
+
+## Installation
+
+The package is not on PyPI yet. From the repository, with a C++17 compiler (pip fetches CMake if it is missing):
+
+```
+pip install ./python
+pip install "git+https://github.com/spedygiorgio/abs-numerical-methods-core#subdirectory=python"
+```
+
+Python 3.10 or later, on Linux, macOS and Windows.
+
+## Functions
+
+| Function | Problem | Result |
+|---|---|---|
+| `solve(A, b)` | `A x = b`, any shape and rank, a basic solution | `x, rank` |
+| `minnorm(A, b)` | the same, the solution of minimum norm | `x, rank` |
+| `lstsq(A, b)` | least squares, any shape and rank, minimum norm | `x, rank` |
+| `nullspace(A)`, `rank(A)` | `A Z = 0`; numerical rank | `Z`; `rank` |
+| `kkt(G, g, C, c)` | minimise `1/2 x'G x - g'x` with `C x = c` (note the minus) | `x, multipliers, rank` |
+| `lp(A, b, c, upper)` | minimise `c'x` with `A x = b`, `0 <= x <= upper` | `x, y, objective, iterations` |
+| `Stream(n, kind)` | equations one at a time: `.add(a, beta)`, `.x`, `.rank`, `.nullspace()` | |
+
+`help(abspack.solve)` and the other docstrings describe every argument.
+
+* **Results** are named tuples: `x, rank = solve(A, b)` and `solve(A, b).x` both work.
+* **A singular or rectangular matrix is not an error.** If you expect one solution, check that `rank` equals the
+  number of unknowns.
+* **Errors.** `IncompatibleError`, `SingularError` and `NotConvergedError` are all `numpy.linalg.LinAlgError`. Their
+  attribute `result` holds what was computed, when it is of use. Wrong arguments give `ValueError` or `TypeError`.
+* **Arrays.** Real numbers only, converted to double precision. Inputs are never modified. An array stored by
+  columns (`order="F"`) is passed without a copy.
+* **Threads.** Other Python threads run during the computation, and a `Stream` may be shared.
+
+The quadratic programming with inequalities, integer, sparse and nonlinear methods of the C++ library are not in its
+C interface yet, and so not here either.
+
+## When to use it
+
+For one dense square system, `numpy.linalg.solve` is as accurate and faster. `abspack` is convenient when the matrix
+is rectangular or singular, when you need the rank or the null space together with the solution, and above all when
+equations arrive one at a time.
+
+Seconds, from `examples/benchmark.py` on a 4-core cloud machine, both packages with OpenBLAS:
+
+| | `solve` | `minnorm` | `numpy.linalg.solve` | `lstsq`, 2n x n | `numpy.linalg.lstsq`, 2n x n |
+|---|---|---|---|---|---|
+| n = 1000, 1 thread | 0.030 | 0.12 | 0.021 | 0.23 | 0.37 |
+| n = 2000, 1 thread | 0.17 | 0.89 | 0.13 | 1.6 | 2.9 |
+| n = 2000, 4 threads | 0.14 | 0.39 | 0.055 | 0.65 | 1.6 |
+
+`numpy.linalg.lstsq` uses singular values, which cost more and judge the rank better. LAPACK's QR least squares
+(`dgels`, not in NumPy) is about twice as fast as `lstsq` here.
+
+One more equation when 500 are already there, in 1000 unknowns, one thread: `Stream` takes 0.8 ms, `minnorm` from
+scratch 37 ms and `numpy.linalg.lstsq` 54 ms, with the same solution to 1e-15.
+
+**Rank and tolerance.** An equation counts as dependent when its new part is below `dep_tol = 1e-11` times its norm. If
+you know that a very ill-conditioned matrix (condition number above about 1e12) has full rank, pass
+`dep_tol=1e-14`, otherwise some equations may be discarded; the `rank` in the result tells you.
+
+## Building
+
+The source is in `python/`; the library it compiles is in `cpp/`, one folder up. The wheel does not depend on the
+version of Python, so one per operating system is enough.
+
+| Command, from `python/` | Result |
+|---|---|
+| `pip install ".[test]"`, then `pytest` | installs and tests |
+| `python -m build` | source distribution (with a copy of the C++ library) and wheel, in `dist/` |
+| `ABSPACK_BUNDLE_OPENBLAS=1 python -m build --wheel` | wheel that contains OpenBLAS (Linux, Windows) |
+| `cibuildwheel python`, from the folder above | wheels to be distributed |
+
+Without that variable the library uses the BLAS it finds on the computer, otherwise its own matrix product.
+`abspack.library_info()` says which. To force one: `pip install . -C cmake.define.ABSPACK_BLAS=OFF`.
+
+## Licence
+
+Apache 2.0. The wheels that contain OpenBLAS include its licence, in `abspack/_lib/LICENSE-OpenBLAS.txt`.

@@ -1,0 +1,75 @@
+# The Python package "abspack": ctypes bindings to the C interface of the compiled library.
+#
+# There is no code compiled against Python itself, only the C++ library: one wheel per operating system
+# therefore serves every version of Python (wheel.py-api = "py3" below).
+
+[build-system]
+requires = ["scikit-build-core>=0.11"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "abspack"
+# The first two numbers are those of the C library inside the package.
+version = "2.0.0.dev0"
+description = "ABS (Abaffy-Broyden-Spedicato) methods for linear systems, least squares and optimisation"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Giorgio Alfredo Spedicato" }]
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.23"]
+keywords = ["ABS methods", "linear algebra", "least squares", "linear systems", "optimisation"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "Operating System :: OS Independent",
+  "Programming Language :: C++",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Mathematics",
+  "Typing :: Typed",
+]
+
+[project.urls]
+Source = "https://github.com/spedygiorgio/abs-numerical-methods-core"
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+wheel.py-api = "py3"
+wheel.packages = ["src/abspack"]
+build.targets = ["abspack"]
+# Only what CMakeLists.txt installs under this name enters the wheel, not the C headers.
+install.components = ["python"]
+# Run CMake for the source distribution too: it copies the C++ library from ../cpp into core/.
+sdist.cmake = true
+sdist.include = ["core/**"]
+sdist.exclude = ["dist", "wheelhouse"]
+
+# With ABSPACK_BUNDLE_OPENBLAS=1 in the environment the wheel contains OpenBLAS, the same build that NumPy
+# uses.  Meant for the wheels to be distributed; see "Building" in README.md.
+[[tool.scikit-build.overrides]]
+if.env.ABSPACK_BUNDLE_OPENBLAS = true
+build.requires = ["scipy-openblas32==0.3.34.481.7"]
+cmake.define.ABSPACK_BUNDLE_OPENBLAS = "ON"
+
+[tool.cibuildwheel]
+# One interpreter is enough to build, because the wheel does not depend on it.
+build = "cp312-*"
+skip = "*-musllinux*"
+archs = "auto64"
+test-extras = "test"
+test-command = "pytest {package}/tests"
+
+[tool.cibuildwheel.linux]
+environment = { ABSPACK_BUNDLE_OPENBLAS = "1" }
+[tool.cibuildwheel.windows]
+environment = { ABSPACK_BUNDLE_OPENBLAS = "1" }
+[tool.cibuildwheel.macos]
+# macOS has its own BLAS, Accelerate: nothing to bundle.
+environment = { MACOSX_DEPLOYMENT_TARGET = "11.0", CMAKE_ARGS = "-DABSPACK_BLAS=ON -DBLA_VENDOR=Apple" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["error"]
