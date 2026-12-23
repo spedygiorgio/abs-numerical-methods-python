@@ -31,11 +31,10 @@ x, N, rank = abspack.isolve([[6, 10]], [4])              # x + N @ q for every i
 
 ## Installation
 
-The package is not on PyPI yet. From the repository, with a C++17 compiler (pip fetches CMake if it is missing):
+The package is not on PyPI yet. With git and a C++17 compiler (pip fetches CMake if it is missing):
 
 ```
-pip install ./python
-pip install "git+https://github.com/spedygiorgio/abs-numerical-methods-core#subdirectory=python"
+pip install "git+https://github.com/spedygiorgio/abs-numerical-methods-python"
 ```
 
 Python 3.10 or later, on Linux, macOS and Windows.
@@ -95,24 +94,44 @@ One more equation when 500 are already there, in 1000 unknowns, one thread: `Str
 scratch 37 ms and `numpy.linalg.lstsq` 54 ms, with the same solution to 1e-15. Replacing one of 300 equations in 400
 unknowns takes an editable `Stream` 0.4 ms, `solve` from scratch 2.8 ms.
 
-**Rank and tolerance.** An equation counts as dependent when its new part is below `dep_tol = 1e-11` times its norm. If
-you know that a very ill-conditioned matrix (condition number above about 1e12) has full rank, pass
-`dep_tol=1e-14`, otherwise some equations may be discarded; the `rank` in the result tells you.
+**Rank and tolerance.** An equation counts as dependent when its new part is below `dep_tol = 1e-11` times its norm
+(`1e-10` in `Stream`, `stochastic`, `qp` and `feasible`, which must take the equations in the order given). If you
+know that a very ill-conditioned matrix (condition number above about 1e12) has full rank, pass `dep_tol=1e-14`,
+otherwise some equations may be discarded; the `rank` in the result tells you.
 
 ## Building
 
-The source is in `python/`; the library it compiles is in `cpp/`, one folder up. The wheel does not depend on the
-version of Python, so one per operating system is enough.
+The C++ library is in another repository,
+[abs-numerical-methods-core](https://github.com/spedygiorgio/abs-numerical-methods-core), which also explains the methods.
+Here it is the git submodule `core/`, fixed at one commit. The "Download ZIP" of GitHub leaves it out: use git.
 
-| Command, from `python/` | Result |
+```
+git clone --recurse-submodules https://github.com/spedygiorgio/abs-numerical-methods-python
+```
+
+In a clone made without that option: `git submodule update --init`.
+
+| Command | Result |
 |---|---|
 | `pip install ".[test]"`, then `pytest` | installs and tests |
 | `python -m build` | source distribution (with a copy of the C++ library) and wheel, in `dist/` |
 | `ABSPACK_BUNDLE_OPENBLAS=1 python -m build --wheel` | wheel that contains OpenBLAS (Linux, Windows) |
-| `cibuildwheel python`, from the folder above | wheels to be distributed |
+| `cibuildwheel` | wheels to be distributed |
 
+The wheel does not depend on the version of Python, so one per operating system is enough.
 Without that variable the library uses the BLAS it finds on the computer, otherwise its own matrix product.
 `abspack.library_info()` says which. To force one: `pip install . -C cmake.define.ABSPACK_BLAS=OFF`.
+
+**Moving to a newer version of the C++ library**, for example 2.1.0 once it is released:
+
+```
+git -C core fetch --tags
+git -C core checkout 2.1.0
+git add core
+```
+
+Then run the tests and commit. The first two numbers of `version` in `pyproject.toml` are those of the C library.
+To try a library that is not committed yet: `pip install . -C cmake.define.ABSPACK_CORE_DIR=/path/to/cpp`.
 
 ## Licence
 

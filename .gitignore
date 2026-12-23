@@ -1,5 +1,3 @@
-# Copy of the C++ library made when the source distribution is built (see CMakeLists.txt).
-/core/
 /dist/
 /wheelhouse/
 __pycache__/
