@@ -31,7 +31,11 @@ x, N, rank = abspack.isolve([[6, 10]], [4])              # x + N @ q for every i
 
 ## Installation
 
-The package is not on PyPI yet. With git and a C++17 compiler (pip fetches CMake if it is missing):
+```
+pip install abspack
+```
+
+The development version needs git and a C++17 compiler (pip fetches CMake if it is missing):
 
 ```
 pip install "git+https://github.com/spedygiorgio/abs-numerical-methods-python"
