@@ -10,7 +10,7 @@ build-backend = "scikit_build_core.build"
 [project]
 name = "abspack"
 # The first two numbers are those of the C library inside the package.
-version = "2.0.0.dev0"
+version = "2.0.0"
 description = "ABS (Abaffy-Broyden-Spedicato) methods for linear systems, least squares and optimisation"
 readme = "README.md"
 license = "Apache-2.0"
