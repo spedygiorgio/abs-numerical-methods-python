@@ -31,7 +31,11 @@ x, N, rank = abspack.isolve([[6, 10]], [4])              # x + N @ q for every i
 
 ## Installation
 
-The package is not on PyPI yet. With git and a C++17 compiler (pip fetches CMake if it is missing):
+```
+pip install abspack
+```
+
+The development version needs git and a C++17 compiler (pip fetches CMake if it is missing):
 
 ```
 pip install "git+https://github.com/spedygiorgio/abs-numerical-methods-python"
@@ -127,7 +131,7 @@ The wheel does not depend on the version of Python, so one per operating system 
 Without that variable the library uses the BLAS it finds on the computer, otherwise its own matrix product.
 `abspack.library_info()` says which. To force one: `pip install . -C cmake.define.ABSPACK_BLAS=OFF`.
 
-**Moving to a newer version of the C++ library**, for example 2.1.0 once it is released:
+**Moving to a newer version of the C++ library**, for example 2.1.0:
 
 ```
 git -C core fetch --tags
