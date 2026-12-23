@@ -31,7 +31,9 @@ classifiers = [
 ]
 
 [project.urls]
-Source = "https://github.com/spedygiorgio/abs-numerical-methods-core"
+Source = "https://github.com/spedygiorgio/abs-numerical-methods-python"
+Changelog = "https://github.com/spedygiorgio/abs-numerical-methods-python/blob/main/CHANGELOG.md"
+"C++ library" = "https://github.com/spedygiorgio/abs-numerical-methods-core"
 
 [project.optional-dependencies]
 test = ["pytest>=7"]
@@ -43,10 +45,16 @@ wheel.packages = ["src/abspack"]
 build.targets = ["abspack"]
 # Only what CMakeLists.txt installs under this name enters the wheel, not the C headers.
 install.components = ["python"]
-# Run CMake for the source distribution too: it copies the C++ library from ../cpp into core/.
-sdist.cmake = true
-sdist.include = ["core/**"]
-sdist.exclude = ["dist", "wheelhouse"]
+# Of the submodule core/ the source distribution takes only what is needed to compile the library.
+# ("include" prevails over "exclude".)
+sdist.include = [
+  "core/cpp/CMakeLists.txt",
+  "core/cpp/abi/**",
+  "core/cpp/cmake/**",
+  "core/cpp/include/**",
+  "core/cpp/src/**",
+]
+sdist.exclude = ["/core/**", "/.github", "/.gitmodules", "/dist", "/wheelhouse"]
 
 # With ABSPACK_BUNDLE_OPENBLAS=1 in the environment the wheel contains OpenBLAS, the same build that NumPy
 # uses.  Meant for the wheels to be distributed; see "Building" in README.md.

@@ -4,23 +4,13 @@ cmake_minimum_required(VERSION 3.18)
 project(abspack_python LANGUAGES C CXX)
 
 # ---- where the C++ library is ----------------------------------------------------------------------
-# In the repository it is in ../cpp.  A source distribution contains a copy in core/ instead.
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../cpp/include/abspack.h")
-  get_filename_component(default_core "${CMAKE_CURRENT_SOURCE_DIR}/../cpp" ABSOLUTE)
-else()
-  set(default_core "${CMAKE_CURRENT_SOURCE_DIR}/core")
-endif()
-set(ABSPACK_CORE_DIR "${default_core}" CACHE PATH "folder of the C++ library (the one with include/abspack.h)")
-
-# Building the source distribution: make the copy, and compile nothing.
-if(SKBUILD_STATE STREQUAL "sdist")
-  if(NOT ABSPACK_CORE_DIR STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}/core")
-    file(REMOVE_RECURSE "${CMAKE_CURRENT_SOURCE_DIR}/core")
-    foreach(item CMakeLists.txt abi cmake include src)
-      file(COPY "${ABSPACK_CORE_DIR}/${item}" DESTINATION "${CMAKE_CURRENT_SOURCE_DIR}/core")
-    endforeach()
-  endif()
-  return()
+# In the folder core/, a git submodule: the repository abs-numerical-methods-core at a fixed commit.
+# To try the package with another copy of the library: pip install . -C cmake.define.ABSPACK_CORE_DIR=/path/to/cpp
+set(ABSPACK_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/core/cpp" CACHE PATH
+  "folder of the C++ library (the one with include/abspack.h)")
+if(NOT EXISTS "${ABSPACK_CORE_DIR}/include/abspack.h")
+  message(FATAL_ERROR "The C++ library is not in ${ABSPACK_CORE_DIR}.\n"
+    "If this is a git clone, run: git submodule update --init")
 endif()
 
 # ---- BLAS --------------------------------------------------------------------------------------------
