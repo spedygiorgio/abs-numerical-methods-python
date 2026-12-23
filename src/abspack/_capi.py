@@ -67,6 +67,7 @@ _system = (Int, Int, Int, _D, Int, _D, Int)  # m, n, nrhs, A, lda, B, ldb
 _declare("absp_dsolve", _int, *_system, _dbl, _dbl, _D, Int, _I)
 _declare("absp_dminnorm", _int, *_system, _dbl, _dbl, _D, Int, _I)
 _declare("absp_dlstsq", _int, *_system, _dbl, _D, Int, _I)
+_declare("absp_dlstsq_refined", _int, *_system, _dbl, _D, Int, _I, _D)
 _declare("absp_dnullspace", _int, Int, Int, _D, Int, _dbl, _D, Int, _I)
 _declare("absp_dkkt", _int, Int, Int, _D, Int, _D, _D, Int, _D, _dbl, _dbl, _D, _D, _I)
 _declare("absp_dlp", _int, Int, Int, _D, Int, _D, _D, _D, _dbl, Int, _D, _D, _D, _I)

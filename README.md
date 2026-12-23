@@ -46,6 +46,7 @@ Python 3.10 or later, on Linux, macOS and Windows.
 | `solve(A, b)` | `A x = b`, any shape and rank, a basic solution | `x, rank` |
 | `minnorm(A, b)` | the same, the solution of minimum norm | `x, rank` |
 | `lstsq(A, b)` | least squares, any shape and rank, minimum norm | `x, rank` |
+| `lstsq_refined(A, b)` | the same for full rank, also square systems, correct to about 15 digits | `x, rank, change` |
 | `nullspace(A)`, `rank(A)` | `A Z = 0`; numerical rank | `Z`; `rank` |
 | `kkt(G, g, C, c)` | minimise `1/2 x'G x - g'x` with `C x = c` (note the minus) | `x, multipliers, rank` |
 | `stochastic(A, b, b_cov)` | mean and covariance of the solution when `b` is random; also `x1` random, or conditioning of a normal law on `A x = b` | `x, cov, G, rank` |
@@ -89,6 +90,10 @@ Seconds, from `examples/benchmark.py` on a 4-core cloud machine, both packages w
 
 `numpy.linalg.lstsq` uses singular values, which cost more and judge the rank better. LAPACK's QR least squares
 (`dgels`, not in NumPy) is about twice as fast as `lstsq` here.
+
+**Ill-conditioned matrices with exact data.** The error of `numpy.linalg.solve`, `numpy.linalg.lstsq` and of the other
+functions here grows with the condition number. `lstsq_refined` removes this error up to a condition number of about 1e14.
+The result is exact for the numbers given: if `A` and `b` are measurements with a few correct digits, `lstsq` is enough.
 
 One more equation when 500 are already there, in 1000 unknowns, one thread: `Stream` takes 0.8 ms, `minnorm` from
 scratch 37 ms and `numpy.linalg.lstsq` 54 ms, with the same solution to 1e-15. Replacing one of 300 equations in 400

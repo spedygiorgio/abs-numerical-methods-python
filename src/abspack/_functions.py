@@ -23,6 +23,18 @@ class Solution(NamedTuple):
     rank: int
 
 
+class RefinedSolution(NamedTuple):
+    """Result of :func:`lstsq_refined`."""
+
+    #: the solution, a vector or a matrix like the right-hand side
+    x: np.ndarray
+    #: numerical rank of the matrix
+    rank: int
+    #: size of the first correction, relative to ``x``: an estimate of the error that :func:`lstsq` would make.
+    #: One number, or one per column of ``b``
+    change: float | np.ndarray
+
+
 class KktSolution(NamedTuple):
     """Result of :func:`kkt`."""
 
@@ -89,8 +101,11 @@ class StochasticSolution(NamedTuple):
 # ---- linear systems and least squares -----------------------------------------------------------
 
 
-def _solve_system(function, A, b, *tolerances: float) -> Solution:
-    """Common part of the three functions below, whose C versions have the same arguments."""
+def _solve_system(function, A, b, *tolerances: float, refined: bool = False) -> Solution | RefinedSolution:
+    """Common part of the four functions below, whose C versions have the same arguments.
+
+    With ``refined`` the C function has one more, the array ``change``.
+    """
     A = matrix(A, "A")
     m, n = A.shape
     b = np.asarray(b)
@@ -98,11 +113,15 @@ def _solve_system(function, A, b, *tolerances: float) -> Solution:
     b = vector(b, "b", m) if one else matrix(b, "b", rows=m)
     columns = 1 if one else b.shape[1]
     x, rank = output(n) if one else output(n, columns), Int()
+    change = output(columns) if refined else None
     status = function(
         m, n, columns, pointer(A), leading(m), pointer(b), leading(m), *tolerances,
-        pointer(x), leading(n), ctypes.byref(rank),
+        pointer(x), leading(n), ctypes.byref(rank), *([pointer(change)] if refined else []),
     )  # fmt: skip
-    result = Solution(x, rank.value)
+    if refined:
+        result = RefinedSolution(x, rank.value, float(change[0]) if one else change)
+    else:
+        result = Solution(x, rank.value)
     check(status, result)
     return result
 
@@ -167,6 +186,49 @@ def lstsq(A: ArrayLike, b: ArrayLike, *, dep_tol: float | None = None) -> Soluti
     Returns the pair ``(x, rank)``.
     """
     return _solve_system(lib.absp_dlstsq, A, b, tolerance(dep_tol, "dep_tol"))
+
+
+def lstsq_refined(A: ArrayLike, b: ArrayLike, *, dep_tol: float | None = None) -> RefinedSolution:
+    """As :func:`lstsq`, for a matrix of full rank, with a solution correct to about 15 digits.
+
+    The error of the other functions, like that of NumPy, grows with the condition number of ``A``.  Here the
+    solution is corrected with residuals computed in twice the working precision (iterative refinement), and
+    stays accurate up to a condition number of about ``1e14``.  A square matrix gives the solution of
+    ``A x = b``; with fewer rows than columns ``x`` has minimum norm.
+
+    The digits are correct *for the numbers stored in* ``A`` *and* ``b``.  If these are measurements, or if they were
+    rounded, the error that this causes in ``x`` remains.
+
+    Parameters
+    ----------
+    A : (m, n) array
+    b : (m,) or (m, k) array
+    dep_tol : float, optional
+        As in :func:`lstsq`, but the default is about ``1e-14``, because the matrix is supposed to have full rank.
+
+    Returns
+    -------
+    RefinedSolution
+        The triple ``(x, rank, change)``.  ``change`` estimates the relative error of the solution without refinement.
+
+    Raises
+    ------
+    NotConvergedError
+        The matrix does not have full rank, or is too ill conditioned.  In ``result``, ``x`` has the accuracy
+        of :func:`lstsq`; if the rank is deficient ``change`` is NaN.
+
+    Examples
+    --------
+    The Hilbert matrix of order 8 multiplied by 360360 has integer entries and condition number 1.5e10.
+
+    >>> import abspack, numpy as np
+    >>> i = np.arange(1, 9)
+    >>> A = 360360 // (i[:, None] + i - 1)
+    >>> x, rank, change = abspack.lstsq_refined(A, A @ np.ones(8))
+    >>> bool(abs(x - 1).max() < 1e-15)
+    True
+    """
+    return _solve_system(lib.absp_dlstsq_refined, A, b, tolerance(dep_tol, "dep_tol"), refined=True)
 
 
 def _null_space(A, dep_tol, basis: bool) -> tuple[np.ndarray | None, int]:
