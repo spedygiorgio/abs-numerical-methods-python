@@ -17,7 +17,8 @@ license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Giorgio Alfredo Spedicato" }]
 requires-python = ">=3.10"
-dependencies = ["numpy>=1.23"]
+# NumPy 1.23 multiplies matrices wrongly on recent Intel processors (a defect of the OpenBLAS inside it).
+dependencies = ["numpy>=1.24"]
 keywords = ["ABS methods", "linear algebra", "least squares", "linear systems", "optimisation"]
 classifiers = [
   "Development Status :: 4 - Beta",
