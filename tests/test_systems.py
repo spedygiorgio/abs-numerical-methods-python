@@ -152,3 +152,39 @@ def test_wrong_arguments():
             f(I, ["1", "2"])
         with pytest.raises(ValueError, match="dep_tol"):
             f(I, [1, 2], dep_tol=-1)
+
+
+def hilbert(n):
+    """Hilbert matrix multiplied by the least common multiple of its denominators: integers, exact in a double."""
+    i = np.arange(1, n + 1)
+    return np.lcm.reduce(np.arange(1, 2 * n)) // (i[:, None] + i - 1)
+
+
+@pytest.mark.parametrize("n", [4, 8, 10])  # condition numbers 1.6e4, 1.5e10, 1.6e13
+def test_refined_is_exact(rng, n):
+    H, x = hilbert(n), rng.integers(1, 9, (n, 2))
+    noise = rng.integers(-1000, 1000, (n, 2))
+    # Square; least squares, with a residual orthogonal to the columns; minimum norm, with two equal halves.
+    for A, b, exact in [
+        (H, H @ x, x),
+        (np.vstack([H, H]), np.vstack([H @ x + noise, H @ x - noise]), x),
+        (np.hstack([H, H]), 2 * H @ x, np.vstack([x, x])),
+    ]:
+        fit = abspack.lstsq_refined(A, b)
+        np.testing.assert_allclose(fit.x, exact, rtol=1e-15)
+        assert fit.rank == n and fit.change.shape == (2,)
+        plain = abspack.lstsq(A, b, dep_tol=1e-14).x
+        error = np.linalg.norm(plain - exact, axis=0) / np.linalg.norm(exact, axis=0)
+        assert (fit.change < 1000 * error).all() and (fit.change > error / 1000).all()
+
+
+def test_refined_shapes_and_failures(rng):
+    A, b = rng.standard_normal((30, 7)), rng.standard_normal(30)
+    fit = abspack.lstsq_refined(A, b)
+    assert fit.x.shape == (7,) and isinstance(fit.change, float) and fit.change < 1e-13
+    np.testing.assert_allclose(fit.x, abspack.lstsq(A, b).x, atol=1e-13)
+    singular = low_rank(rng, 30, 7, 5)
+    with pytest.raises(abspack.NotConvergedError) as e:
+        abspack.lstsq_refined(singular, b)
+    assert e.value.result.rank == 5 and np.isnan(e.value.result.change)
+    np.testing.assert_allclose(e.value.result.x, abspack.lstsq(singular, b).x, atol=1e-10)

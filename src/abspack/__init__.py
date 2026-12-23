@@ -1,20 +1,21 @@
 """ABSPACK 2 for Python: the ABS (Abaffy-Broyden-Spedicato) methods.
 
-==============  ==================================================================
-``solve``       ``A x = b`` for a matrix of any shape and rank
-``minnorm``     the same, choosing the solution of minimum norm
-``lstsq``       least squares
-``nullspace``   basis of the null space
-``rank``        numerical rank
-``kkt``         quadratic programming with equality constraints
-``qp``          quadratic programming with equations and inequalities
-``feasible``    a point that satisfies equations and inequalities, or a proof that none exists
-``lp``          linear programming
-``stochastic``  the law of the solution of a system with a random right-hand side
-``isolve``      all the integer solutions of ``A x = b``, exact
-``hermite``     Hermite normal form of an integer matrix, exact
-``Stream``      equations that arrive one at a time, and can be removed or changed
-==============  ==================================================================
+=================  ==================================================================
+``solve``          ``A x = b`` for a matrix of any shape and rank
+``minnorm``        the same, choosing the solution of minimum norm
+``lstsq``          least squares
+``lstsq_refined``  the same, or a square system, correct to about 15 digits
+``nullspace``      basis of the null space
+``rank``           numerical rank
+``kkt``            quadratic programming with equality constraints
+``qp``             quadratic programming with equations and inequalities
+``feasible``       a point that satisfies equations and inequalities, or a proof that none exists
+``lp``             linear programming
+``stochastic``     the law of the solution of a system with a random right-hand side
+``isolve``         all the integer solutions of ``A x = b``, exact
+``hermite``        Hermite normal form of an integer matrix, exact
+``Stream``         equations that arrive one at a time, and can be removed or changed
+=================  ==================================================================
 
 The inputs are anything NumPy can turn into an array of numbers and are never modified.
 """
@@ -35,12 +36,14 @@ from ._functions import (
     KktSolution,
     LpSolution,
     QpSolution,
+    RefinedSolution,
     Solution,
     StochasticSolution,
     feasible,
     kkt,
     lp,
     lstsq,
+    lstsq_refined,
     minnorm,
     nullspace,
     qp,
@@ -75,6 +78,7 @@ __all__ = [
     "NotConvergedError",
     "NotPositiveDefiniteError",
     "QpSolution",
+    "RefinedSolution",
     "SingularError",
     "Solution",
     "StochasticSolution",
@@ -86,6 +90,7 @@ __all__ = [
     "library_info",
     "lp",
     "lstsq",
+    "lstsq_refined",
     "minnorm",
     "nullspace",
     "qp",
