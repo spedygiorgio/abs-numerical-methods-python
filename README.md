@@ -1,8 +1,8 @@
 # abspack
 
 The **ABS (Abaffy-Broyden-Spedicato) methods** for Python: linear systems of any shape and rank, least squares,
-null spaces, quadratic and linear programming, linear inequalities, integer systems, and systems whose equations
-arrive one at a time and can change. The package calls the compiled library ABSPACK 2 through its C interface and needs only NumPy.
+null spaces, sparse and iterative methods, nonlinear equations, quadratic and linear programming, linear inequalities, integer
+systems, and systems whose equations arrive one at a time and can change. The package calls the compiled library ABSPACK 2 through its C interface and needs only NumPy.
 
 ```python
 import numpy as np
@@ -27,6 +27,9 @@ abspack.qp(np.eye(2), [2, 1], C=[[1, 1]], d=[1]).x       # [1, 0]
 
 # All the integer solutions of 6 x + 10 y = 4
 x, N, rank = abspack.isolve([[6, 10]], [4])              # x + N @ q for every integer q
+
+# Nonlinear equations: x^2 + y^2 = 5, x y = 2, starting from (3, 0.5)
+abspack.nonlinear(lambda x: [x[0]**2 + x[1]**2 - 5, x[0]*x[1] - 2], [3, 0.5]).x    # [2, 1]
 ```
 
 ## Installation
@@ -57,6 +60,11 @@ Python 3.10 or later, on Linux, macOS and Windows.
 | `qp(G, g, A, b, C, d)` | minimise `1/2 x'G x - g'x` with `A x = b`, `C x <= d`, `G` positive definite | `x, y, z, iterations` |
 | `feasible(A, b, C, d)` | a point with `A x = b`, `C x <= d`, or a proof that none exists | `x` |
 | `lp(A, b, c, upper)` | minimise `c'x` with `A x = b`, `0 <= x <= upper` | `x, y, objective, iterations` |
+| `sparse_solve(A, b)` | `A x = b`, sparse `A` (SciPy or array) of any shape and rank | `x, rank` |
+| `krylov(A, b, method)` | iterative: `"cg"`, `"gmres"`, `"lsqr"`, `"craig"` and the ABS forms `"abs-cg"`...; `A` may be a `LinearOperator` | `x, iterations, residual, history` |
+| `sparse_kkt(G, g, C, c)` | as `kkt`, for sparse matrices and few constraints | `x, multipliers, rank, iterations` |
+| `nonlinear(f, x0, jacobian)` | `f(x) = 0`, n equations in n unknowns; derivatives optional | `x, residual, iterations, evaluations` |
+| `nonlinear_lstsq(f, x0, jacobian)` | minimise the sum of the squares of `f(x)` | `x, sum_squares, iterations, evaluations` |
 | `isolve(A, b)` | all the integer solutions of `A x = b`, exact | `x, nullspace, rank` |
 | `hermite(A)` | Hermite normal form `A U = [L 0]`, exact | `L, U, rank, pivot_rows` |
 | `Stream(n, kind)` | equations one at a time: `.add(a, beta)`, `.x`, `.rank`, `.nullspace()` | |
@@ -76,12 +84,13 @@ Python 3.10 or later, on Linux, macOS and Windows.
   integers (`dtype=object`).
 * **Threads.** Other Python threads run during the computation, and a `Stream` may be shared.
 
-The sparse, iterative and nonlinear methods of the C++ library are not in its C interface yet, and so not here either.
+* **Your functions.** An exception raised inside the `f` given to `nonlinear`, or inside a `LinearOperator`, stops the computation and
+  reaches you unchanged.
 
 ## When to use it
 
 For one dense square system, `numpy.linalg.solve` is as accurate and faster. `abspack` is convenient when the matrix
-is rectangular or singular, when you need the rank or the null space together with the solution, and above all when
+is rectangular or singular, sparse ones included, when you need the rank or the null space together with the solution, and above all when
 equations arrive one at a time.
 
 Seconds, from `examples/benchmark.py` on a 4-core cloud machine, both packages with OpenBLAS:

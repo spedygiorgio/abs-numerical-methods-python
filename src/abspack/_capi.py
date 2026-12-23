@@ -90,9 +90,21 @@ _declare("absp_integers_size", _int, _H, _I, _I)
 _declare("absp_integers_get", _int, _H, _L, Int)
 _declare("absp_integers_text", _int, _H, Int, Int, ctypes.c_char_p, Int, _I)
 _declare("absp_integers_free", None, _H)
+# Functions of the caller, in the order: absp_dproduct, absp_dequations, absp_dresiduals.
+Product = ctypes.CFUNCTYPE(_int, _int, _D, _D, _H)  # transposed, x, y, data
+Equations = ctypes.CFUNCTYPE(_int, Int, _D, _D, _H)  # i, x, out, data
+Residuals = ctypes.CFUNCTYPE(_int, _D, _D, _D, _H)  # x, d, out, data
+_rows = (_I, _I, _D)  # row_ptr, col, val
+_krylov = (_D, _dbl, Int, Int, _D, _I, _D, _D)  # b, tol, max_iter, restart, x, iterations, residual, history
+_declare("absp_dsparse_solve", _int, Int, Int, *_rows, _D, _int, _dbl, _dbl, _D, _I, _I)
+_declare("absp_dsparse_krylov", _int, _int, Int, Int, *_rows, *_krylov)
+_declare("absp_dkrylov", _int, _int, Int, Int, Product, _H, *_krylov)
+_declare("absp_dsparse_kkt", _int, Int, Int, *_rows, _D, *_rows, _D, _dbl, _dbl, Int, _D, _D, _I, _I)
+_declare("absp_dnonlinear", _int, _int, Int, _int, Equations, Equations, _H, _D, _int, _dbl, Int, _D, _D, _I, _I)
+_declare("absp_dnonlinear_lstsq", _int, _int, Int, Int, Residuals, _int, _H, _D, _dbl, Int, _D, _D, _I, _I)
 
-if not 20100 <= lib.absp_version() < 30000:
-    raise ImportError(f"abspack needs version 2.1 or a later 2.x of the compiled library, found {lib.absp_version()}")
+if not 20200 <= lib.absp_version() < 30000:
+    raise ImportError(f"abspack needs version 2.2 or a later 2.x of the compiled library, found {lib.absp_version()}")
 
 # ---- arrays -------------------------------------------------------------------------------------
 
@@ -190,6 +202,37 @@ def output(*shape: int) -> np.ndarray:
 def pointer(array: np.ndarray | None):
     """Address of an array for C, or NULL.  The pointer keeps the array alive."""
     return None if array is None else array.ctypes.data_as(_D)
+
+
+def view(address, size: int) -> np.ndarray:
+    """The array that the library passes to a callback.  It exists only during the call."""
+    return np.ctypeslib.as_array(address, (size,))
+
+
+class Callback:
+    """A Python function that the library can call.
+
+    An exception cannot cross the compiled code: it is kept here, the library is asked to stop, and
+    :meth:`raise_error` raises it again.  This object must stay alive as long as the library may call it.
+    """
+
+    def __init__(self, prototype, function):
+        self._error: BaseException | None = None
+
+        def safe(*arguments) -> int:
+            try:
+                function(*arguments)
+                return 0
+            except BaseException as error:  # KeyboardInterrupt too
+                self._error = error
+                return 1
+
+        self.pointer = prototype(safe)
+
+    def raise_error(self) -> None:
+        if self._error is not None:
+            error, self._error = self._error, None
+            raise error
 
 
 def leading(rows: int) -> int:
