@@ -21,6 +21,11 @@ The first two numbers of the version are those of the C library inside the packa
   `NotConvergedError`: **programs that catch it for this purpose must be changed**.
 * Corrections and speed of the C library, see its changelog. Among them: `feasible` and `qp` gave wrong answers when all the data were
   below about 1e-10.
+* C library at core main a29e118. With the default `dep_tol`, `solve` and `nullspace` no longer discard an equation whose new
+  part is small only because of the units of the unknowns, and check the doubtful equations again at the end: five of the
+  151 Harwell-Boeing matrices now have the right rank. `lstsq_refined` no longer reports success when only the scaled unknowns
+  have converged. `lp` and `stochastic` no longer fail with an internal error on small integer data; `stochastic` may raise
+  `NotConvergedError` when numbers at the limits of double precision spoil a step.
 
 ## 2.1.0
 
