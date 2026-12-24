@@ -316,13 +316,13 @@ def _positive(tol: float) -> float:
     return tol
 
 
-def _limit(max_iter: int | None) -> int:
+def _limit(max_iter: int | None, name: str = "max_iter") -> int:
     """Largest number of steps; 0 asks the C function for its default."""
     if max_iter is None:
         return 0
     max_iter = operator.index(max_iter)
     if max_iter < 1:
-        raise ValueError("max_iter must be at least 1")
+        raise ValueError(f"{name} must be at least 1")
     return max_iter
 
 

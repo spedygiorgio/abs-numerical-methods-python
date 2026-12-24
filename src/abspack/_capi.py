@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from ._errors import (
+    DependentRowsError,
     IncompatibleError,
     NoIntegerSolutionError,
     NotConvergedError,
@@ -91,6 +92,8 @@ _declare("absp_dstream_set_rhs", _int, _H, _D)
 _declare("absp_dstream_free", None, _H)
 _declare("absp_isolve", _int, Int, Int, _L, Int, _L, _int, _HH, _HH, _I, _I)
 _declare("absp_ihermite", _int, Int, Int, _L, Int, _int, _HH, _HH, _I, _I)
+_declare("absp_iinequalities", _int, Int, Int, _L, Int, _L, _int, Int, _HH, _HH, _HH, ctypes.POINTER(_int))
+_declare("absp_ilp", _int, Int, Int, _L, _L, Int, _L, Int, _HH, _HH, _HH, _HH)
 _declare("absp_integers_size", _int, _H, _I, _I)
 _declare("absp_integers_get", _int, _H, _L, Int)
 _declare("absp_integers_text", _int, _H, Int, Int, ctypes.c_char_p, Int, _I)
@@ -109,6 +112,8 @@ _declare("absp_dsparse_kkt", _int, Int, Int, *_rows, _D, *_rows, _D, _dbl, _dbl,
 _declare("absp_dnonlinear", _int, _int, Int, _int, Equations, Equations, _H, _D, _int, _dbl, Int, _D, _D, _I, _I)
 _declare("absp_dnonlinear_lstsq", _int, _int, Int, Int, Residuals, _int, _H, _D, _dbl, Int, _D, _D, _I, _I)
 _declare("absp_dminimize", _int, Int, Int, Int, Objective, _int, _H, *_constraints, _D, _dbl, Int, _D, _D, _D, _D, _I, _I)
+_declare("absp_dsparse_secant", _int, _int, Int, Int, *_rows, ctypes.POINTER(_int), _D, _D, _D, _I)
+_declare("absp_dsparse_minimize", _int, _int, Int, _I, _I, Objective, _H, _D, _dbl, Int, _D, _D, _D, _I, _I)
 
 if not 20200 <= lib.absp_version() < 30000:
     raise ImportError(f"abspack needs version 2.2 or a later 2.x of the compiled library, found {lib.absp_version()}")
@@ -194,30 +199,36 @@ def integer_pointer(array: np.ndarray):
     return array.ctypes.data_as(_L)
 
 
-def take_integers(handle: ctypes.c_void_p) -> np.ndarray:
-    """Matrix held by an ``absp_integers`` object, which is released.
+def take_integers(*handles: ctypes.c_void_p) -> list[np.ndarray | None]:
+    """The matrices held by some ``absp_integers`` objects, which are all released; ``None`` for a null one."""
+    try:
+        return [_read_integers(handle) if handle else None for handle in handles]
+    finally:
+        for handle in handles:
+            lib.absp_integers_free(handle)  # does nothing for a null one
+
+
+def _read_integers(handle: ctypes.c_void_p) -> np.ndarray:
+    """Matrix held by an ``absp_integers`` object.
 
     The array contains 64-bit integers if they are enough, otherwise Python integers (``dtype=object``).
     """
-    try:
-        rows, columns = Int(), Int()
-        check(lib.absp_integers_size(handle, ctypes.byref(rows), ctypes.byref(columns)))
-        shape = rows.value, columns.value
-        small = np.zeros(shape, np.int64, order="F")
-        status = lib.absp_integers_get(handle, integer_pointer(small), leading(shape[0]))
-        if status != 6:  # ABSP_TOO_LARGE
-            check(status)
-            return small
-        large = np.empty(shape, object, order="F")
-        length = Int()
-        for i, j in np.ndindex(shape):
-            check(lib.absp_integers_text(handle, i, j, None, 0, ctypes.byref(length)))
-            text = ctypes.create_string_buffer(length.value + 1)
-            check(lib.absp_integers_text(handle, i, j, text, len(text), None))
-            large[i, j] = int(text.value)
-        return large
-    finally:
-        lib.absp_integers_free(handle)
+    rows, columns = Int(), Int()
+    check(lib.absp_integers_size(handle, ctypes.byref(rows), ctypes.byref(columns)))
+    shape = rows.value, columns.value
+    small = np.zeros(shape, np.int64, order="F")
+    status = lib.absp_integers_get(handle, integer_pointer(small), leading(shape[0]))
+    if status != 6:  # ABSP_TOO_LARGE
+        check(status)
+        return small
+    large = np.empty(shape, object, order="F")
+    length = Int()
+    for i, j in np.ndindex(shape):
+        check(lib.absp_integers_text(handle, i, j, None, 0, ctypes.byref(length)))
+        text = ctypes.create_string_buffer(length.value + 1)
+        check(lib.absp_integers_text(handle, i, j, text, len(text), None))
+        large[i, j] = int(text.value)
+    return large
 
 
 def output(*shape: int, dtype: np.dtype = np.dtype(np.float64)) -> np.ndarray:
@@ -285,17 +296,25 @@ _PROBLEM = {
     4: NotPositiveDefiniteError,
     5: NoIntegerSolutionError,
     8: UnboundedError,
+    9: DependentRowsError,
 }
 
 
-def check(status: int, result=None) -> None:
+def last_error() -> str:
+    """What the library says about its latest call in this thread."""
+    return lib.absp_last_error().decode()
+
+
+def check(status: int, result=None, message: str | None = None) -> None:
     """Turns a status different from 0 into an exception.  Call it right after the C function.
 
-    ``result`` is what was computed in spite of the problem, stored in the exception.
+    ``result`` is what was computed in spite of the problem, stored in the exception.  ``message`` is needed only if the
+    library has been called again in the meantime.
     """
     if status == 0:
         return
-    message = lib.absp_last_error().decode()
+    if message is None:
+        message = last_error()
     if status in _PROBLEM:
         raise _PROBLEM[status](message, result)
     if status == -1000:

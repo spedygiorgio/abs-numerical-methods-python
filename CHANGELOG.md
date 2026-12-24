@@ -9,6 +9,11 @@ The first two numbers of the version are those of the C library inside the packa
   accepts a `LinearOperator`. SciPy is not required.
 * `nonlinear` and `nonlinear_lstsq`: nonlinear equations and nonlinear least squares, with functions written in Python.
 * `minimize`: minimum of a smooth function under linear equations and inequalities.
+* `sparse_minimize`: minimum of a function of many unknowns whose Hessian is sparse. `sparse_secant`: quasi-Newton update of a sparse
+  matrix (Spedicato and Zhao 1993, and others).
+* `iinequalities` and `ilp`: all the integer solutions of `A x <= b`, and integer linear programming, exact, with at most as many
+  inequalities as unknowns (Esmaeili, Mahdavi-Amiri and Spedicato 2001). New exception `DependentRowsError`.
+* `nonlinear_lstsq`: also the method `"columns"` (Spedicato and Huang 1992).
 * `solve`, `minnorm`, `lstsq`, `nullspace` and `rank` accept complex matrices, and compute in single precision with
   `dtype="float32"` or `"complex64"`. Before, complex numbers were a `TypeError`.
 * `lp` recognises problems without a solution, and the exception carries the proof: `IncompatibleError` when no point satisfies

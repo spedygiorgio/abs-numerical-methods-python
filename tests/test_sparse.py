@@ -175,3 +175,155 @@ def test_kkt_errors():
         abspack.sparse_kkt(eye, [1, 1, 1], C=[[1, 1, 1]])
     with pytest.raises(ValueError, match="3 columns"):
         abspack.sparse_kkt(eye, [1, 1, 1], [[1, 1]], [1])
+
+
+SYMMETRIC = ["explicit", "least_change", "definite"]
+
+
+@pytest.mark.parametrize("convert", [sp.csr_matrix, sp.csc_array, sp.coo_matrix, np.asarray])
+@pytest.mark.parametrize("method", [*SYMMETRIC, "general"])
+def test_secant(rng, method, convert):
+    B = np.asarray(tridiagonal(50).todense())
+    d = rng.standard_normal(50)
+    d[::7] = 0
+    y = (B + np.diag(rng.random(50))) @ d
+    new = abspack.sparse_secant(convert(B), d, y, method)
+    assert sp.issparse(new) == (convert is not np.asarray)
+    if sp.issparse(new):
+        assert type(new) is (sp.csr_array if convert is sp.csc_array else sp.csr_matrix)
+        new = new.toarray()
+    np.testing.assert_allclose(new @ d, y, atol=1e-12)
+    assert not new[B == 0].any()
+    if method != "general":
+        np.testing.assert_array_equal(new, new.T)
+    if method == "definite":
+        assert np.linalg.eigvalsh(new).min() > 0
+
+
+def test_secant_least_change(rng):
+    """The nearest matrix, against a constrained least-squares problem in the elements of the upper triangle."""
+    n = 6
+    B = np.asarray(tridiagonal(n).todense())
+    d, y = rng.standard_normal((2, n))
+    upper = [(i, j) for i in range(n) for j in (i, i + 1) if j < n]
+    equations = np.zeros((n, len(upper)))
+    for k, (i, j) in enumerate(upper):
+        equations[i, k] = d[j]
+        equations[j, k] = d[i]
+    weights = np.array([1.0 if i == j else 2.0 for i, j in upper])
+    change = abspack.kkt(np.diag(weights), np.zeros(len(upper)), equations, y - B @ d).x
+    new = abspack.sparse_secant(B, d, y, "least_change")
+    np.testing.assert_allclose([new[p] - B[p] for p in upper], change, atol=1e-10)
+
+
+def test_secant_general_rectangular(rng):
+    B = sp.csr_matrix(rng.standard_normal((20, 30)) * (rng.random((20, 30)) < 0.3))
+    d, y = rng.standard_normal(30), rng.standard_normal(20)
+    np.testing.assert_allclose(abspack.sparse_secant(B, d, y, "general") @ d, y, atol=1e-12)
+
+
+def test_secant_stored_zeros_and_fixed():
+    row, col = [0, 0, 1, 1, 1, 2, 2], [0, 1, 1, 0, 2, 1, 2]
+    B = sp.csr_matrix(([1.0, 0, 1, 0, 2, 2, 1], (row, col)), shape=(3, 3))
+    d, y = [1, 0, -2], [1, 1, -1]
+    before = B.toarray()
+    assert abspack.sparse_secant(B, d, y).nnz == 7
+    assert abspack.sparse_secant(B, d, y)[1, 0] != 0  # a stored zero may change
+    fixed = np.zeros((3, 3), bool)
+    fixed[0, 1] = fixed[1, 0] = True
+    marks = sp.csr_matrix(fixed.astype(float))
+    for f in (fixed, marks, marks.tocsc()):
+        new = abspack.sparse_secant(B, d, y, fixed=f)
+        assert new[1, 0] == new[0, 1] == 0
+        np.testing.assert_allclose(new @ d, y, atol=1e-14)
+    marks.data[:] = 0  # stored, but false
+    assert abspack.sparse_secant(B, d, y, fixed=marks)[1, 0] != 0
+    np.testing.assert_array_equal(B.toarray(), before)
+
+
+def test_secant_repeated_entries():
+    """Elements given twice are added, and the matrix of the user does not change."""
+    B = sp.csr_matrix((np.array([1.0, 2, 4]), np.array([0, 0, 1]), np.array([0, 2, 3])), shape=(2, 2))
+    new = abspack.sparse_secant(B, [1, 1], [5, 4])
+    assert B.nnz == 3 and new.nnz == 2
+    np.testing.assert_allclose(new.toarray(), np.diag([5, 4]))
+
+
+def test_secant_errors():
+    identity = sp.identity(2, format="csr")
+    with pytest.raises(abspack.IncompatibleError, match="row 1 ") as caught:
+        abspack.sparse_secant(identity, [1, 0], [3, 1])
+    assert caught.value.result[0, 0] == pytest.approx(3)
+    with pytest.raises(abspack.NotPositiveDefiniteError) as caught:
+        abspack.sparse_secant(identity, [1, 1], [1, -3], "definite")
+    np.testing.assert_allclose(caught.value.result.toarray(), np.diag([1, -3]))
+    with pytest.raises(ValueError, match="symmetric"):
+        abspack.sparse_secant([[1, 2], [3, 4]], [1, 1], [1, 1])
+    with pytest.raises(ValueError, match="square"):
+        abspack.sparse_secant([[1, 2]], [1, 1], [1])
+    with pytest.raises(ValueError, match="method must be one of"):
+        abspack.sparse_secant(identity, [1, 1], [1, 1], "bfgs")
+    with pytest.raises(ValueError, match="shape of B"):
+        abspack.sparse_secant(identity, [1, 1], [1, 1], fixed=[[1]])
+    with pytest.raises(ValueError, match="d must have 2"):
+        abspack.sparse_secant(identity, [1], [1, 1])
+
+
+def engval(x):
+    t = x[:-1] ** 2 + x[1:] ** 2
+    return (t**2 - 4 * x[:-1] + 3).sum()
+
+
+def engval_gradient(x):
+    t = x[:-1] ** 2 + x[1:] ** 2
+    g = np.zeros_like(x)
+    g[:-1] += 4 * t * x[:-1] - 4
+    g[1:] += 4 * t * x[1:]
+    return g
+
+
+@pytest.mark.parametrize("method", ["explicit", "least_change", "differences"])
+def test_sparse_minimize(method):
+    n, calls = 200, 0
+
+    def counted(x):
+        nonlocal calls
+        calls += 1
+        return engval(x)
+
+    pattern = sp.diags([1.0, 1.0], [-1, 1], shape=(n, n))  # without the diagonal
+    r = abspack.sparse_minimize(counted, np.full(n, 2.0), engval_gradient, pattern, method=method)
+    assert r.evaluations == calls and r.iterations > 0 and r.value == engval(r.x)
+    np.testing.assert_array_equal(r.gradient, engval_gradient(r.x))
+    assert abs(r.gradient).max() <= 1e-7 * abs(engval_gradient(np.full(n, 2.0))).max()
+    same = abspack.sparse_minimize(engval, np.full(n, 2.0), engval_gradient, pattern.toarray() != 0, method=method)
+    np.testing.assert_array_equal(same.x, r.x)
+
+
+def test_sparse_minimize_problems():
+    x0, pattern = np.full(20, 2.0), sp.diags([1.0, 1.0, 1.0], [-1, 0, 1], shape=(20, 20))
+    with pytest.raises(abspack.NotConvergedError, match="max_iter") as caught:
+        abspack.sparse_minimize(engval, x0, engval_gradient, pattern, max_iter=2)
+    assert caught.value.result.value < engval(x0)
+    with pytest.raises(abspack.NotConvergedError):  # no minimum
+        abspack.sparse_minimize(lambda x: x.sum(), x0, np.ones_like, pattern)
+
+    def broken(x):
+        raise ZeroDivisionError("mine")
+
+    with pytest.raises(ZeroDivisionError, match="mine"):
+        abspack.sparse_minimize(broken, x0, engval_gradient, pattern)
+    with pytest.raises(ZeroDivisionError, match="mine"):
+        abspack.sparse_minimize(engval, x0, broken, pattern)
+    with pytest.raises(ValueError, match="pattern must have shape"):
+        abspack.sparse_minimize(engval, x0, engval_gradient, np.eye(3))
+    with pytest.raises(ValueError, match="symmetric"):
+        abspack.sparse_minimize(engval, x0, engval_gradient, np.triu(np.ones((20, 20))))
+    with pytest.raises(ValueError, match="method must be one of"):
+        abspack.sparse_minimize(engval, x0, engval_gradient, pattern, method="definite")
+
+    def undefined(x):
+        return x.sum() - np.log(x).sum() if (x > 0).all() else np.nan
+
+    r = abspack.sparse_minimize(undefined, np.full(20, 10.0), lambda x: 1 - 1 / x, pattern)
+    np.testing.assert_allclose(r.x, 1, atol=1e-6)
