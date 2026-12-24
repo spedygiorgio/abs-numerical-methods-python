@@ -646,6 +646,8 @@ def stochastic(
         There is no solution, for example when two equal rows of ``A`` have independent right-hand sides.
     NotPositiveDefiniteError
         ``conditional`` and ``x_cov`` is not positive semidefinite (only partly detected).
+    NotConvergedError
+        Numbers at the limits of double precision spoiled a step; there is no answer.
 
     Examples
     --------
