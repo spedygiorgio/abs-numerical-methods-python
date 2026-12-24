@@ -64,10 +64,14 @@ Python 3.10 or later, on Linux, macOS and Windows.
 | `krylov(A, b, method)` | iterative: `"cg"`, `"gmres"`, `"lsqr"`, `"craig"` and the ABS forms `"abs-cg"`...; `A` may be a `LinearOperator` | `x, iterations, residual, history` |
 | `sparse_kkt(G, g, C, c)` | as `kkt`, for sparse matrices and few constraints | `x, multipliers, rank, iterations` |
 | `minimize(f, x0, gradient, A, b, C, d)` | minimise a smooth `f(x)` with `A x = b`, `C x <= d`; gradient optional | `x, y, z, value, iterations, evaluations` |
+| `sparse_minimize(f, x0, gradient, pattern)` | minimise a smooth `f(x)` of many unknowns, without constraints, whose Hessian has the given pattern | `x, value, gradient, iterations, evaluations` |
+| `sparse_secant(B, d, y)` | quasi-Newton update: a matrix `B1` with the pattern of `B` and `B1 d = y`; symmetric, definite or general | `B1` |
 | `nonlinear(f, x0, jacobian)` | `f(x) = 0`, n equations in n unknowns; derivatives optional | `x, residual, iterations, evaluations` |
 | `nonlinear_lstsq(f, x0, jacobian)` | minimise the sum of the squares of `f(x)` | `x, sum_squares, iterations, evaluations` |
 | `isolve(A, b)` | all the integer solutions of `A x = b`, exact | `x, nullspace, rank` |
 | `hermite(A)` | Hermite normal form `A U = [L 0]`, exact | `L, U, rank, pivot_rows` |
+| `iinequalities(A, b)` | all the integer solutions of `A x <= b`, exact, when the rows of `A` are independent | `points, steps, nullspace, complete` |
+| `ilp(A, b, c)` | minimise `c'x` with `A x <= b`, `x` integer, exact, when the rows of `A` are independent | `x, value, bound, ray` |
 | `Stream(n, kind)` | equations one at a time: `.add(a, beta)`, `.x`, `.rank`, `.nullspace()` | |
 | `Stream(n, "editable")` | also `.remove(i)`, `.rank_one(u, v)` for `A + u v'`, `.set_rhs(b)` | |
 
@@ -76,7 +80,7 @@ Python 3.10 or later, on Linux, macOS and Windows.
 * **Results** are named tuples: `x, rank = solve(A, b)` and `solve(A, b).x` both work.
 * **A singular or rectangular matrix is not an error.** If you expect one solution, check that `rank` equals the
   number of unknowns.
-* **Errors.** `IncompatibleError`, `NoIntegerSolutionError`, `UnboundedError`, `SingularError`, `NotPositiveDefiniteError` and
+* **Errors.** `IncompatibleError`, `NoIntegerSolutionError`, `UnboundedError`, `SingularError`, `NotPositiveDefiniteError`, `DependentRowsError` and
   `NotConvergedError` are all `numpy.linalg.LinAlgError`. Their attribute `result` holds what was computed, when it is of
   use: after `feasible` and `lp`, the proof that there is no solution. Wrong arguments give `ValueError` or `TypeError`.
 * **Types of number.** `solve`, `minnorm`, `lstsq`, `nullspace` and `rank` accept complex matrices, the other functions real ones.
@@ -84,7 +88,7 @@ Python 3.10 or later, on Linux, macOS and Windows.
   half the memory, about 6 digits at best, and only for condition numbers below about 1e4.
 * **Arrays.** Inputs are never modified. An array stored by
   columns (`order="F"`) is passed without a copy.
-* **Integers.** `isolve` and `hermite` want integer arrays and are exact. Results too large for 64 bits are arrays of Python
+* **Integers.** `isolve`, `hermite`, `iinequalities` and `ilp` want integer arrays and are exact. Results too large for 64 bits are arrays of Python
   integers (`dtype=object`).
 * **Threads.** Other Python threads run during the computation, and a `Stream` may be shared.
 

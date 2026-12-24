@@ -26,6 +26,7 @@ from ._capi import (
 from ._functions import Solution, _limit, _positive
 
 _PIVOTING = {"sparse": 0, "largest": 1}  # ABSP_PIVOT_...
+_SECANT = {"explicit": 0, "least_change": 1, "general": 2, "definite": 3}  # ABSP_SECANT_...
 _METHODS = {  # ABSP_CG, ...
     "cg": 0, "gmres": 1, "lsqr": 2, "craig": 3, "abs-cg": 4, "abs-gmres": 5, "abs-lsqr": 6, "abs-craig": 7,
 }  # fmt: skip
@@ -65,12 +66,18 @@ def choice(value: str, names: dict[str, int], what: str) -> int:
         raise ValueError(f"{what} must be one of {', '.join(map(repr, names))}, not {value!r}") from None
 
 
-def _rows(value, name: str) -> tuple[tuple[int, int], np.ndarray, np.ndarray, np.ndarray]:
-    """Size and the three arrays (row_ptr, col, val) of a matrix, sparse (SciPy) or not."""
+def _rows(value, name: str, canonical: bool = False) -> tuple[tuple[int, int], np.ndarray, np.ndarray, np.ndarray]:
+    """Size and the three arrays (row_ptr, col, val) of a matrix, sparse (SciPy) or not.
+
+    With ``canonical`` the elements repeated in the same place are added together.  The zeros stored are always kept.
+    """
     if hasattr(value, "tocsr"):  # any sparse matrix or array of SciPy, which is not imported here
         if len(value.shape) != 2:
             raise ValueError(f"{name} must have 2 dimensions, not {len(value.shape)}")
         S = value.tocsr()
+        if canonical and not S.has_canonical_format:
+            S = S.copy()  # it may be the user's matrix itself
+            S.sum_duplicates()
         row_ptr, col, val, shape = S.indptr, S.indices, vector(S.data, name, S.data.size), S.shape
     else:
         M = matrix(value, name)
@@ -138,6 +145,78 @@ def sparse_solve(
     )  # fmt: skip
     result = Solution(x, rank.value)
     check(status, None if status == 1 else result)  # incompatible: x is not meaningful
+    return result
+
+
+def sparse_secant(B, d: ArrayLike, y: ArrayLike, method: str = "explicit", *, fixed=None):
+    """Quasi-Newton update of a sparse matrix: a matrix ``B1`` close to ``B``, with the same pattern and ``B1 d = y``.
+
+    In a quasi-Newton method ``d`` is the step and ``y`` the change of the gradient, or of the values of the equations.
+
+    Parameters
+    ----------
+    B : (m, n) sparse matrix or array of SciPy, or an ordinary matrix
+        In a sparse matrix the elements stored may change, **zeros included**, and the others stay zero.  In an ordinary matrix the
+        elements different from zero may change.  The symmetric methods need a symmetric matrix, both triangles given.
+    d : (n,) array
+    y : (m,) array
+    method : {"explicit", "least_change", "general", "definite"}
+        ``"explicit"``: symmetric, one row after the other with an explicit formula (Spedicato and Zhao 1993).
+        ``"least_change"``: symmetric, the nearest to ``B`` (Marwil, Toint), with twice the work.
+        ``"general"``: not symmetric, any shape (Schubert).
+        ``"definite"``: symmetric positive definite, ``"explicit"`` followed by a correction if needed.
+    fixed : (m, n) matrix, sparse or not, optional
+        Different from zero, or true, where the element of ``B`` must not change.  Symmetric for the symmetric methods.
+
+    Returns
+    -------
+    B1 : sparse if ``B`` is sparse, by rows (CSR); otherwise an array
+
+    Raises
+    ------
+    IncompatibleError
+        Some rows cannot satisfy the equation, because ``d`` is zero at all their elements that may change.  ``result`` satisfies
+        it in the other rows.
+    NotPositiveDefiniteError
+        No definite matrix was found.  There is none if ``d'y <= 0``.  ``result`` is that of ``"explicit"``.
+
+    Examples
+    --------
+    >>> import abspack
+    >>> abspack.sparse_secant([[2, 1, 0], [1, 2, 1], [0, 1, 2]], [1, 0, 0], [3, 2, 0])
+    array([[3., 2., 0.],
+           [2., 2., 1.],
+           [0., 1., 2.]])
+    """
+    code = choice(method, _SECANT, "method")
+    (m, n), row_ptr, col, val = _rows(B, "B", canonical=True)
+    d, y = vector(d, "d", n), vector(y, "y", m)
+    kept = None
+    if fixed is not None:
+        shape, where, columns, marks = _rows(fixed, "fixed")
+        if shape != (m, n):
+            raise ValueError(f"fixed must have the shape of B, {(m, n)}, not {shape}")
+        # Each element is identified by one number, its position in the order of the rows.
+        places = np.repeat(np.arange(m) * n, np.diff(row_ptr)) + col
+        marked = (np.repeat(np.arange(m) * n, np.diff(where)) + columns)[marks != 0]
+        kept = np.isin(places, marked).astype(np.intc)
+    new, failed = output(val.size), Int(-1)
+    status = lib.absp_dsparse_secant(
+        code, m, n, integer_pointer(row_ptr), integer_pointer(col), pointer(val),
+        None if kept is None else kept.ctypes.data_as(ctypes.POINTER(ctypes.c_int)), pointer(d), pointer(y),
+        pointer(new), ctypes.byref(failed),
+    )  # fmt: skip
+    if status not in (0, 1, 4):
+        check(status)
+    if hasattr(B, "tocsr"):
+        result = type(B.tocsr())((new, col, row_ptr), shape=(m, n))
+    else:
+        result = np.zeros((m, n))
+        result[np.repeat(np.arange(m), np.diff(row_ptr)), col] = new
+    message = None
+    if status == 1:
+        message = f"row {failed.value} cannot satisfy the equation: d is zero at all its elements that may change"
+    check(status, result, message)
     return result
 
 

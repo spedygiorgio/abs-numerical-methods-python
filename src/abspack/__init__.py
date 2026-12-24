@@ -16,10 +16,14 @@
 ``krylov``           iterative methods: CG, GMRES, LSQR, Craig and their ABS forms
 ``sparse_kkt``       sparse quadratic programming with few equality constraints
 ``minimize``         minimum of a smooth function under linear constraints
+``sparse_minimize``  minimum of a function of many unknowns whose Hessian is sparse
+``sparse_secant``    quasi-Newton update of a sparse matrix
 ``nonlinear``        systems of nonlinear equations
 ``nonlinear_lstsq``  nonlinear least squares
 ``isolve``           all the integer solutions of ``A x = b``, exact
 ``hermite``          Hermite normal form of an integer matrix, exact
+``iinequalities``    all the integer solutions of ``A x <= b``, exact, for independent rows
+``ilp``              integer linear programming, exact, for independent rows
 ``Stream``           equations that arrive one at a time, and can be removed or changed
 ===================  ==================================================================
 
@@ -31,6 +35,7 @@ from importlib.metadata import version as _version
 from ._capi import lib as _lib
 from ._errors import (
     AbspackError,
+    DependentRowsError,
     IncompatibleError,
     NoIntegerSolutionError,
     NotConvergedError,
@@ -58,16 +63,27 @@ from ._functions import (
     solve,
     stochastic,
 )
-from ._integers import HermiteForm, IntegerSolution, hermite, isolve
+from ._integers import (
+    HermiteForm,
+    IlpSolution,
+    IntegerInequalities,
+    IntegerSolution,
+    hermite,
+    iinequalities,
+    ilp,
+    isolve,
+)
 from ._nonlinear import (
     MinimizeSolution,
     NonlinearLstsqSolution,
     NonlinearSolution,
+    SparseMinimizeSolution,
     minimize,
     nonlinear,
     nonlinear_lstsq,
+    sparse_minimize,
 )
-from ._sparse import KrylovSolution, SparseKktSolution, krylov, sparse_kkt, sparse_solve
+from ._sparse import KrylovSolution, SparseKktSolution, krylov, sparse_kkt, sparse_secant, sparse_solve
 from ._stream import Stream
 
 __version__ = _version("abspack")
@@ -85,8 +101,11 @@ def library_info() -> dict[str, str]:
 __all__ = [
     "AbspackError",
     "Certificate",
+    "DependentRowsError",
     "HermiteForm",
+    "IlpSolution",
     "IncompatibleError",
+    "IntegerInequalities",
     "IntegerSolution",
     "KktSolution",
     "KrylovSolution",
@@ -102,11 +121,14 @@ __all__ = [
     "SingularError",
     "Solution",
     "SparseKktSolution",
+    "SparseMinimizeSolution",
     "StochasticSolution",
     "Stream",
     "UnboundedError",
     "feasible",
     "hermite",
+    "iinequalities",
+    "ilp",
     "isolve",
     "kkt",
     "krylov",
@@ -123,6 +145,8 @@ __all__ = [
     "rank",
     "solve",
     "sparse_kkt",
+    "sparse_minimize",
+    "sparse_secant",
     "sparse_solve",
     "stochastic",
 ]

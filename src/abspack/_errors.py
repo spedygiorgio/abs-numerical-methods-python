@@ -40,5 +40,9 @@ class NoIntegerSolutionError(IncompatibleError):
     """The equations have real solutions, but no integer one."""
 
 
+class DependentRowsError(AbspackError):
+    """The rows of the matrix are linearly dependent, or more than its columns: the method does not apply."""
+
+
 class NotConvergedError(AbspackError):
     """The iteration stopped before reaching the tolerance; ``result`` is the best point found."""

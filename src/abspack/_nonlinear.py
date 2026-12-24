@@ -9,12 +9,27 @@ from typing import NamedTuple
 import numpy as np
 from numpy.typing import ArrayLike
 
-from ._capi import Callback, Equations, Int, Objective, Residuals, check, leading, lib, output, pointer, vector, view
+from ._capi import (
+    Callback,
+    Equations,
+    Int,
+    Objective,
+    Residuals,
+    check,
+    integer_pointer,
+    leading,
+    lib,
+    output,
+    pointer,
+    vector,
+    view,
+)
 from ._functions import _limit, _pair, _positive
-from ._sparse import choice
+from ._sparse import _rows, choice
 
 _METHODS = {"implicit_lu": 0, "huang": 1, "newton": 2, "quasi_newton": 3}  # ABSP_NL_...
-_LS_METHODS = {"predicted": 0, "refreshed": 1, "gauss_newton": 2}  # ABSP_NLS_...
+_LS_METHODS = {"predicted": 0, "refreshed": 1, "gauss_newton": 2, "columns": 3}  # ABSP_NLS_...
+_HESSIANS = {"explicit": 0, "least_change": 1, "differences": 4}  # ABSP_SECANT_..., ABSP_HESSIAN_DIFFERENCES
 
 
 class NonlinearSolution(NamedTuple):
@@ -60,6 +75,21 @@ class MinimizeSolution(NamedTuple):
     evaluations: int
 
 
+class SparseMinimizeSolution(NamedTuple):
+    """Result of :func:`sparse_minimize`."""
+
+    #: the minimiser
+    x: np.ndarray
+    #: ``f(x)``
+    value: float
+    #: the derivatives at ``x``
+    gradient: np.ndarray
+    #: iterations performed
+    iterations: int
+    #: calls of ``f`` and ``gradient``
+    evaluations: int
+
+
 def _values(value, name: str, shape: tuple[int, ...]) -> np.ndarray:
     """What a function of the user returned.  NaN and infinity are allowed: "not defined here"."""
     array = np.asarray(value)
@@ -75,6 +105,20 @@ def _start(x0) -> np.ndarray:
     if x0.size == 0:
         raise ValueError("x0 is empty")
     return x0
+
+
+def _objective(f: Callable, gradient: Callable | None, n: int) -> Callback:
+    """The C callback for a function of n unknowns and its gradient."""
+
+    def call(x, value, slope, _):
+        point = view(x, n)
+        value[0] = _values(f(point.copy()), "f", ())
+        if slope:  # NULL when only the value is wanted
+            # Where f is not defined the library does not use the gradient, and the user's function might fail.
+            defined = np.isfinite(value[0])
+            view(slope, n)[:] = _values(gradient(point.copy()), "gradient", (n,)) if defined else np.nan
+
+    return Callback(Objective, call)
 
 
 def nonlinear(
@@ -199,11 +243,12 @@ def nonlinear_lstsq(
     jvp : callable, optional
         ``jvp(x, d)`` returns the product of that matrix and the vector ``d``, without computing the matrix.  Give at most one of
         the two; with neither, derivatives are replaced by differences.
-    method : {"predicted", "refreshed", "gauss_newton"}
+    method : {"predicted", "refreshed", "columns", "gauss_newton"}
         ``"predicted"`` takes each column of the derivatives at the point already improved by the previous ones, and
-        ``"refreshed"`` adds an evaluation per column, for problems with large residuals.  Both therefore call ``jacobian`` n times
-        or more per iteration, while ``"gauss_newton"`` (Levenberg-Marquardt) calls it once: if the whole matrix is
-        expensive, use ``jvp`` or ``"gauss_newton"``.
+        ``"refreshed"`` adds an evaluation per column, for problems with large residuals.
+        ``"columns"`` is as ``"predicted"``, but it computes ``f`` too at each of those points (Spedicato and Huang 1992).
+        These three therefore call ``jacobian`` n times or more per iteration, while ``"gauss_newton"`` (Levenberg-Marquardt)
+        calls it once: if the whole matrix is expensive, use ``jvp`` or ``"gauss_newton"``.
     tol : float
         Stationary when the cosine of the angle between ``f`` and each direction tried is below ``tol``.  The iteration
         also ends when the sum cannot decrease any more in double precision.
@@ -336,15 +381,7 @@ def minimize(
     C, d = _pair(C, d, n, "Cd")
     m, k = A.shape[0], C.shape[0]
 
-    def call(x, value, slope, _):
-        point = view(x, n)
-        value[0] = _values(f(point.copy()), "f", ())
-        if slope:  # NULL when only the value is wanted
-            # Where f is not defined the library does not use the gradient, and the user's function might fail.
-            defined = np.isfinite(value[0])
-            view(slope, n)[:] = _values(gradient(point.copy()), "gradient", (n,)) if defined else np.nan
-
-    callback = Callback(Objective, call)
+    callback = _objective(f, gradient, n)
     x, y, z = output(n), output(m), output(k)
     value, iterations, evaluations = ctypes.c_double(), Int(), Int()
     status = lib.absp_dminimize(
@@ -356,4 +393,87 @@ def minimize(
     callback.raise_error()
     result = MinimizeSolution(x, y, z, value.value, iterations.value, evaluations.value)
     check(status, None if status == 1 else result)  # without a feasible point there is nothing to return
+    return result
+
+
+def sparse_minimize(
+    f: Callable,
+    x0: ArrayLike,
+    gradient: Callable,
+    pattern,
+    *,
+    method: str = "explicit",
+    tol: float = 1e-7,
+    max_iter: int | None = None,
+) -> SparseMinimizeSolution:
+    """Minimise a smooth function of **many** unknowns, without constraints, whose Hessian is sparse.
+
+    A trust-region method.  Each step costs a few products with a sparse matrix, so tens of thousands of unknowns are possible.
+    The point found is stationary, usually a *local* minimum.  With few unknowns, or with constraints, use :func:`minimize`.
+
+    Parameters
+    ----------
+    f : callable
+        ``f(x)`` returns a number.  Where it is not defined it may return NaN: the step is then shortened.
+    x0 : (n,) array
+        Starting point.
+    gradient : callable
+        ``gradient(x)`` returns the n derivatives.
+    pattern : (n, n) sparse matrix or array of SciPy, or an ordinary matrix
+        Which elements of the Hessian can be different from zero: those stored in a sparse matrix, or those different from zero in
+        an ordinary one.  The values do not matter.  Both triangles must be given; the diagonal is added if missing.
+    method : {"explicit", "least_change", "differences"}
+        How the Hessian is approximated.  The first two correct it at each iteration as :func:`sparse_secant`, with one gradient.
+        ``"differences"`` needs fewer iterations and, at each of them, as many gradients more as the pattern requires (3 if
+        tridiagonal): it is convenient when gradients are cheap.
+    tol : float
+        Stationary when the largest derivative is at most ``tol`` times that at ``x0``, or ``tol`` if the latter is below 1.
+    max_iter : int, optional
+        Default 1000.
+
+    Returns
+    -------
+    SparseMinimizeSolution
+        ``(x, value, gradient, iterations, evaluations)``.
+
+    Raises
+    ------
+    NotConvergedError
+        ``result`` is the best point found, and the message says why the method stopped.  Also when ``f`` has no minimum.
+
+    An exception raised by ``f`` or ``gradient`` stops the computation and reaches the caller.
+
+    Examples
+    --------
+    The squares of the differences between neighbours, with the first and the last unknown attracted by 0 and 1:
+
+    >>> import abspack, numpy as np
+    >>> n = 1000
+    >>> def f(x):
+    ...     return x[0] ** 2 + (np.diff(x) ** 2).sum() + (1 - x[-1]) ** 2
+    >>> def gradient(x):
+    ...     return -2 * np.diff(np.r_[0, x, 1], 2)
+    >>> i = np.arange(n)
+    >>> pattern = abs(i[:, None] - i) <= 1      # tridiagonal; with SciPy, scipy.sparse.diags uses less memory
+    >>> r = abspack.sparse_minimize(f, np.zeros(n), gradient, pattern, method="differences")
+    >>> bool(abs(r.gradient).max() <= 1e-7 * 2)
+    True
+    """
+    code = choice(method, _HESSIANS, "method")
+    x0 = _start(x0)
+    n = x0.size
+    shape, row_ptr, col, _ = _rows(pattern, "pattern", canonical=True)
+    if shape != (n, n):
+        raise ValueError(f"pattern must have shape {(n, n)}, not {shape}")
+    callback = _objective(f, gradient, n)
+    x, slope = output(n), output(n)
+    value, iterations, evaluations = ctypes.c_double(), Int(), Int()
+    status = lib.absp_dsparse_minimize(
+        code, n, integer_pointer(row_ptr), integer_pointer(col), callback.pointer, None,
+        pointer(x0), _positive(tol), _limit(max_iter),
+        pointer(x), ctypes.byref(value), pointer(slope), ctypes.byref(iterations), ctypes.byref(evaluations),
+    )  # fmt: skip
+    callback.raise_error()
+    result = SparseMinimizeSolution(x, value.value, slope, iterations.value, evaluations.value)
+    check(status, result)
     return result

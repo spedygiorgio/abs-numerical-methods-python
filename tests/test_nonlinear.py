@@ -113,7 +113,7 @@ def derivatives(p):
     return np.column_stack([e, p[0] * T * e])
 
 
-@pytest.mark.parametrize("method", ["predicted", "refreshed", "gauss_newton"])
+@pytest.mark.parametrize("method", ["predicted", "refreshed", "columns", "gauss_newton"])
 @pytest.mark.parametrize("given", [{}, {"jacobian": derivatives}, {"jvp": lambda p, d: derivatives(p) @ d}])
 def test_least_squares(method, given):
     r = abspack.nonlinear_lstsq(residuals, [1, 1], **given, method=method)
