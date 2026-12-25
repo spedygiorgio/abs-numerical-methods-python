@@ -3,6 +3,13 @@
 The first two numbers of the version are those of the C library inside the package, whose changes are in the
 [changelog of abs-numerical-methods-core](https://github.com/spedygiorgio/abs-numerical-methods-core/blob/main/CHANGELOG.md).
 
+## Not yet released
+
+* `krylov`: two new methods that store no vectors, `"fridman"` for symmetric matrices, also indefinite, and `"bicg"` for any square
+  matrix.
+* `nonlinear_lstsq`: a solution where the residuals are zero up to rounding, but not below 1e-14 because their terms are large, is now
+  reported as converged.
+
 ## 2.2.0
 
 * `sparse_solve`, `krylov` and `sparse_kkt`: sparse matrices, those of SciPy included, and iterative methods. `krylov` also
