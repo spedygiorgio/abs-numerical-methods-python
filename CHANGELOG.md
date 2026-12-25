@@ -3,7 +3,7 @@
 The version is that of the C library inside the package, whose changes are in the
 [changelog of abs-numerical-methods-core](https://github.com/spedygiorgio/abs-numerical-methods-core/blob/main/CHANGELOG.md).
 
-## 2.3.0
+## 2.3.0 (not yet released)
 
 * `QpSequence`: quadratic programs in sequence, with the same matrices and other right-hand sides. Each one starts from the constraints
   active at the solution before.
