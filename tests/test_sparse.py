@@ -8,8 +8,9 @@ import abspack
 sp = pytest.importorskip("scipy.sparse")
 linalg = pytest.importorskip("scipy.sparse.linalg")
 
-SQUARE = ["gmres", "lsqr", "craig", "abs-gmres", "abs-lsqr", "abs-craig"]
-FORWARD = {"cg", "abs-cg", "gmres"}  # methods that never use the transposed matrix
+SQUARE = ["gmres", "lsqr", "craig", "abs-gmres", "abs-lsqr", "abs-craig", "bicg"]
+SYMMETRIC_ONLY = ["cg", "abs-cg", "fridman"]
+FORWARD = {*SYMMETRIC_ONLY, "gmres"}  # methods that never use the transposed matrix
 
 
 @pytest.fixture
@@ -62,9 +63,9 @@ def test_solve_errors():
         abspack.sparse_solve(sp.csr_matrix([[1j]]), [1])
 
 
-@pytest.mark.parametrize("method", ["cg", "abs-cg", *SQUARE])
+@pytest.mark.parametrize("method", [*SYMMETRIC_ONLY, *SQUARE])
 def test_krylov(rng, method):
-    A = tridiagonal(80, 0 if "cg" in method else 0.4).tocsr()
+    A = tridiagonal(80, 0 if method in SYMMETRIC_ONLY else 0.4).tocsr()
     x0 = rng.standard_normal(80)
     b = A @ x0
     r = abspack.krylov(A, b, method, tol=1e-12)
@@ -113,6 +114,28 @@ def test_reorthogonalisation():
     assert abspack.krylov(A, b, "cg", reorthogonalize=10, **options).residual <= 1e-7
 
 
+def test_symmetric_indefinite(rng):
+    """Eigenvalues of both signs: CG refuses, Fridman reduces the error at each step."""
+    d = np.geomspace(0.01, 1, 80) * np.resize([1, -1], 80)
+    Q = np.linalg.qr(rng.standard_normal((80, 80)))[0]
+    A, x0 = Q * d @ Q.T, rng.standard_normal(80)
+    A = (A + A.T) / 2
+    b = A @ x0
+    options = {"tol": 1e-11, "max_iter": 3000}
+    with pytest.raises(abspack.NotPositiveDefiniteError):
+        abspack.krylov(A, b, "cg", **options)
+    plain = abspack.krylov(A, b, "fridman", **options)
+    full = abspack.krylov(A, b, "fridman", reorthogonalize=True, **options)
+    for r in (plain, full):
+        np.testing.assert_allclose(r.x, x0, atol=1e-8)
+    assert full.iterations <= 81 < plain.iterations
+
+
+def test_bicg_breakdown():
+    with pytest.raises(abspack.NotConvergedError, match="breakdown"):
+        abspack.krylov([[0, 1], [-1, 0]], [1, 0], "bicg")
+
+
 def test_krylov_errors(rng):
     A = tridiagonal(50)
     b = rng.standard_normal(50)
@@ -122,7 +145,9 @@ def test_krylov_errors(rng):
     with pytest.raises(abspack.NotPositiveDefiniteError):
         abspack.krylov(np.diag([1.0, -1.0]), [1, 1], "cg")
     for arguments, message in [
-        ({"method": "bicg"}, "method must be one of"),
+        ({"method": "minres"}, "method must be one of"),
+        ({"method": "bicg", "restart": 3}, "no restart"),
+        ({"method": "fridman", "restart": 3}, "no restart"),
         ({"method": "cg", "restart": 3}, "no restart"),
         ({"method": "gmres", "reorthogonalize": True}, "only for"),
         ({"method": "cg", "tol": 0}, "positive"),

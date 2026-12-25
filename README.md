@@ -61,7 +61,7 @@ Python 3.10 or later, on Linux, macOS and Windows.
 | `feasible(A, b, C, d)` | a point with `A x = b`, `C x <= d`, or a proof that none exists | `x` |
 | `lp(A, b, c, upper)` | minimise `c'x` with `A x = b`, `0 <= x <= upper` | `x, y, objective, iterations` |
 | `sparse_solve(A, b)` | `A x = b`, sparse `A` (SciPy or array) of any shape and rank | `x, rank` |
-| `krylov(A, b, method)` | iterative: `"cg"`, `"gmres"`, `"lsqr"`, `"craig"` and the ABS forms `"abs-cg"`...; `A` may be a `LinearOperator` | `x, iterations, residual, history` |
+| `krylov(A, b, method)` | iterative: `"cg"`, `"gmres"`, `"lsqr"`, `"craig"` and the ABS forms `"abs-cg"`...; `"fridman"` for symmetric indefinite matrices, `"bicg"`; `A` may be a `LinearOperator` | `x, iterations, residual, history` |
 | `sparse_kkt(G, g, C, c)` | as `kkt`, for sparse matrices and few constraints | `x, multipliers, rank, iterations` |
 | `minimize(f, x0, gradient, A, b, C, d)` | minimise a smooth `f(x)` with `A x = b`, `C x <= d`; gradient optional | `x, y, z, value, iterations, evaluations` |
 | `sparse_minimize(f, x0, gradient, pattern)` | minimise a smooth `f(x)` of many unknowns, without constraints, whose Hessian has the given pattern | `x, value, gradient, iterations, evaluations` |

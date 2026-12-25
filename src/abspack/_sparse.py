@@ -29,6 +29,7 @@ _PIVOTING = {"sparse": 0, "largest": 1}  # ABSP_PIVOT_...
 _SECANT = {"explicit": 0, "least_change": 1, "general": 2, "definite": 3}  # ABSP_SECANT_...
 _METHODS = {  # ABSP_CG, ...
     "cg": 0, "gmres": 1, "lsqr": 2, "craig": 3, "abs-cg": 4, "abs-gmres": 5, "abs-lsqr": 6, "abs-craig": 7,
+    "fridman": 8, "bicg": 9,
 }  # fmt: skip
 
 
@@ -222,16 +223,16 @@ def sparse_secant(B, d: ArrayLike, y: ArrayLike, method: str = "explicit", *, fi
 
 def _stored(method: str, restart, reorthogonalize) -> int:
     """The argument ``restart`` of the C function, which has two meanings."""
-    if method in ("cg", "craig"):
+    if method in ("cg", "craig", "fridman"):
         if restart is not None:
             raise ValueError(f"{method!r} has no restart")
         if reorthogonalize is True:
             return -1  # all of them
         return 0 if reorthogonalize is False else _limit(reorthogonalize)
     if reorthogonalize is not False:
-        raise ValueError("reorthogonalize is only for 'cg' and 'craig'")
-    if method == "lsqr" and restart is not None:
-        raise ValueError("'lsqr' has no restart")
+        raise ValueError("reorthogonalize is only for 'cg', 'craig' and 'fridman'")
+    if method in ("lsqr", "bicg") and restart is not None:
+        raise ValueError(f"{method!r} has no restart")
     return _limit(restart)
 
 
@@ -258,6 +259,8 @@ def krylov(
     ``"abs-gmres"``   as ``"gmres"``                              2                      2 per iteration
     ``"abs-lsqr"``    as ``"lsqr"``                               3                      2 per iteration
     ``"abs-craig"``   as ``"craig"``                              3                      4 per iteration
+    ``"fridman"``     ``A`` symmetric, also indefinite            1                      none
+    ``"bicg"``        ``A`` square                                2                      none
     ================  ==========================================  =====================  ===================
 
     The ``abs-`` methods are the others written as members of the ABS class.  With exact arithmetic they would
@@ -265,12 +268,16 @@ def krylov(
     direction is corrected against all the previous ones.  ``"cg"`` with ``reorthogonalize=True`` has a similar
     effect at a lower cost.
 
+    ``"fridman"`` (Fridman's method, in the stable form of Freund) is meant for symmetric matrices with eigenvalues of both signs.  It
+    reduces the error at every step; the residual may grow for a while.  ``"bicg"`` (biconjugate gradients) can stop on a division by
+    zero: then try ``"gmres"`` or ``"lsqr"``.
+
     Parameters
     ----------
     A : matrix, sparse matrix or operator
         An array, a sparse matrix of SciPy, or an object with ``shape``, ``matvec(x)`` and, for the methods other than
-        ``"cg"``, ``"abs-cg"`` and ``"gmres"``, ``rmatvec(x)``, such as ``scipy.sparse.linalg.LinearOperator``.
-        For the two CG the symmetry is not checked.
+        ``"cg"``, ``"abs-cg"``, ``"gmres"`` and ``"fridman"``, ``rmatvec(x)``, such as
+        ``scipy.sparse.linalg.LinearOperator``.  For the two CG and Fridman the symmetry is not checked.
     b : (m,) array
     method : str
     tol : float
@@ -281,7 +288,8 @@ def krylov(
         For ``"gmres"`` and the ``abs-`` methods: iterations after which the stored vectors are forgotten.  It limits the
         memory, and may slow down or prevent convergence.
     reorthogonalize : bool or int
-        For ``"cg"`` and ``"craig"``: correct each residual against all the previous ones, or the latest few.
+        For ``"cg"`` and ``"craig"``: correct each residual against all the previous ones, or the latest few.  For
+        ``"fridman"``: the same for the directions.
 
     Returns
     -------
@@ -291,7 +299,7 @@ def krylov(
     Raises
     ------
     NotConvergedError
-        ``result`` is the last point (the best one for the ``abs-`` methods).  The residual is computed again from ``x``
+        ``result`` is the last point (the best one for the ``abs-`` methods, Fridman and BiCG).  The residual is computed again from ``x``
         before declaring success.
     NotPositiveDefiniteError
         ``"cg"`` found that the matrix is not positive definite.
@@ -321,7 +329,7 @@ def krylov(
     b = vector(b, "b", m)
     if m == 0 or n == 0:
         raise ValueError("A must have at least one row and one column")
-    if m != n and method in ("cg", "abs-cg", "gmres", "abs-gmres"):
+    if m != n and method in ("cg", "abs-cg", "gmres", "abs-gmres", "fridman", "bicg"):
         raise ValueError(f"{method!r} needs a square matrix, not {m} x {n}")
     # The default of the library, needed here to know the size of the history.
     steps = _limit(max_iter) or 2 * (max(m, n) if "craig" in method else n)
