@@ -1,14 +1,19 @@
 # Changes
 
-The first two numbers of the version are those of the C library inside the package, whose changes are in the
+The version is that of the C library inside the package, whose changes are in the
 [changelog of abs-numerical-methods-core](https://github.com/spedygiorgio/abs-numerical-methods-core/blob/main/CHANGELOG.md).
 
-## Not yet released
+## 2.3.0
 
+* `QpSequence`: quadratic programs in sequence, with the same matrices and other right-hand sides. Each one starts from the constraints
+  active at the solution before.
+* `lstsq_refined`: when the columns of `A` differ by more than 1e10 in size, a very small unknown could be wrong and the result still be given as
+  good, also depending on the processor. Now the result is right, or the exception is `NotConvergedError`.
 * `krylov`: two new methods that store no vectors, `"fridman"` for symmetric matrices, also indefinite, and `"bicg"` for any square
   matrix.
 * `nonlinear_lstsq`: a solution where the residuals are zero up to rounding, but not below 1e-14 because their terms are large, is now
   reported as converged.
+* C library 2.3.0.
 
 ## 2.2.0
 

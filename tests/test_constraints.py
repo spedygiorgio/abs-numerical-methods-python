@@ -91,3 +91,58 @@ def test_feasible_one_kind_of_constraint():
         abspack.feasible()
     with pytest.raises(ValueError, match="C must have 2 columns"):
         abspack.feasible([[1, 1]], [2], [[1]], [1])
+
+
+def test_qp_sequence_gives_the_answers_of_qp():
+    rng = np.random.default_rng(11)
+    G, g, A, b, C, d = random_problem(rng)
+    copies = [M.copy() for M in (G, A, C)]
+    q = abspack.QpSequence(G, A, C)
+    first = steps = steps_from_scratch = 0
+    for i in range(20):
+        r, s = q.solve(g, b, d), abspack.qp(G, g, A, b, C, d)
+        for new, old in zip(r[:3], s[:3]):
+            np.testing.assert_allclose(new, old, atol=1e-8)
+        if i == 0:
+            first = r.iterations, s.iterations
+        else:
+            steps, steps_from_scratch = steps + r.iterations, steps_from_scratch + s.iterations
+        g, b, d = g + 0.1 * rng.standard_normal(25), b + 0.001 * rng.standard_normal(4), d + 0.001 * rng.standard_normal(50)
+    assert first[0] == first[1]
+    assert steps < steps_from_scratch / 3  # the point of the class
+    assert all((old == new).all() for old, new in zip(copies, (G, A, C)))
+    assert repr(q) == "<abspack.QpSequence, 25 unknowns, 4 equations, 50 inequalities>"
+
+
+def test_qp_sequence_can_be_used_after_a_failure():
+    q = abspack.QpSequence(np.eye(1), C=[[1], [-1]])
+    assert q.solve([5], d=[1, 0]).x == pytest.approx([1])
+    with pytest.raises(abspack.IncompatibleError) as caught:
+        q.solve([0], d=[1, -3])
+    assert caught.value.result is None
+    assert q.solve([-5], d=[1, 0]).x == pytest.approx([0])
+    with pytest.raises(ValueError, match="d contains NaN"):
+        q.solve([0], d=[1, np.nan])
+
+    G, g, A, b, C, d = random_problem(np.random.default_rng(7))
+    with pytest.raises(abspack.NotConvergedError) as caught:
+        abspack.QpSequence(G, A, C, max_iter=2).solve(g, b, d)
+    assert caught.value.result.x.shape == (25,)
+
+
+def test_qp_sequence_without_constraints_and_wrong_arguments():
+    r = abspack.QpSequence([[2, 0], [0, 4]]).solve([2, 4])
+    np.testing.assert_allclose(r.x, [1, 1])
+    assert r.y.size == r.z.size == 0
+    with pytest.raises(abspack.NotPositiveDefiniteError):
+        abspack.QpSequence([[1, 0], [0, 0]])
+    with pytest.raises(ValueError, match="C must have 2 columns"):
+        abspack.QpSequence(np.eye(2), C=[[1, 1, 1]])
+    for keywords in ({"tol": 0}, {"max_iter": 0}, {"dep_tol": -1}):
+        with pytest.raises(ValueError):
+            abspack.QpSequence(np.eye(2), **keywords)
+    q = abspack.QpSequence(np.eye(2), A=[[1, 1]])
+    with pytest.raises(ValueError, match="b is required"):
+        q.solve([1, 1])
+    with pytest.raises(ValueError, match="d must have 0 elements"):
+        q.solve([1, 1], [1], [1])

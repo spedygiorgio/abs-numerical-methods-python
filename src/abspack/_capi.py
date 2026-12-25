@@ -53,7 +53,7 @@ _int, _dbl, _str = ctypes.c_int, ctypes.c_double, ctypes.c_char_p
 _D = ctypes.POINTER(ctypes.c_double)  # const double * and double *
 _F = ctypes.POINTER(ctypes.c_float)  # the same for float
 _I = ctypes.POINTER(Int)  # absp_int *
-_H = ctypes.c_void_p  # absp_dstream * and absp_integers *
+_H = ctypes.c_void_p  # absp_dstream *, absp_dqp_sequence * and absp_integers *
 _L = ctypes.POINTER(ctypes.c_int64)  # int64_t *, the entries of integer matrices
 _HH = ctypes.POINTER(_H)
 
@@ -79,6 +79,9 @@ _declare("absp_dkkt", _int, Int, Int, _D, Int, _D, _D, Int, _D, _dbl, _dbl, _D, 
 _declare("absp_dlp", _int, Int, Int, _D, Int, _D, _D, _D, _dbl, Int, _D, _D, _D, _I)
 _constraints = (_D, Int, _D, _D, Int, _D)  # A, lda, b, C, ldc, d
 _declare("absp_dqp", _int, Int, Int, Int, _D, Int, _D, *_constraints, _dbl, _dbl, Int, _D, _D, _D, _I)
+_declare("absp_dqp_create", _int, Int, Int, Int, _D, Int, _D, Int, _D, Int, _dbl, _dbl, Int, _HH)
+_declare("absp_dqp_next", _int, _H, _D, _D, _D, _D, _D, _D, _I)
+_declare("absp_dqp_free", None, _H)
 _declare("absp_dfeasible", _int, Int, Int, Int, *_constraints, _dbl, _dbl, Int, _D, _D, _D, _D)
 _declare("absp_dstochastic", _int, _int, Int, Int, _D, Int, _D, _D, Int, _D, _D, Int, _dbl, _dbl, _dbl,
          _D, _D, Int, _D, Int, _I)
@@ -115,8 +118,8 @@ _declare("absp_dminimize", _int, Int, Int, Int, Objective, _int, _H, *_constrain
 _declare("absp_dsparse_secant", _int, _int, Int, Int, *_rows, ctypes.POINTER(_int), _D, _D, _D, _I)
 _declare("absp_dsparse_minimize", _int, _int, Int, _I, _I, Objective, _H, _D, _dbl, Int, _D, _D, _D, _I, _I)
 
-if not 20200 <= lib.absp_version() < 30000:
-    raise ImportError(f"abspack needs version 2.2 or a later 2.x of the compiled library, found {lib.absp_version()}")
+if not 20300 <= lib.absp_version() < 30000:
+    raise ImportError(f"abspack needs version 2.3 or a later 2.x of the compiled library, found {lib.absp_version()}")
 
 # ---- arrays -------------------------------------------------------------------------------------
 
