@@ -3,7 +3,7 @@
 The version is that of the C library inside the package, whose changes are in the
 [changelog of abs-numerical-methods-core](https://github.com/spedygiorgio/abs-numerical-methods-core/blob/main/CHANGELOG.md).
 
-## 2.3.0 (not yet released)
+## 2.3.0
 
 * `QpSequence`: quadratic programs in sequence, with the same matrices and other right-hand sides. Each one starts from the constraints
   active at the solution before.
@@ -18,6 +18,8 @@ The version is that of the C library inside the package, whose changes are in th
 * `banded_solve`: band matrices of any shape and rank, also with some full rows and columns at the end. `banded_rows`: the same with the
   rows computed one at a time by a function and never stored, for matrices full below the diagonal.
 * `sparse_lstsq` and `sparse_minnorm`: least squares and minimum norm for band and staircase matrices of any rank.
+* `minnorm` and `lstsq`: a matrix whose first rows (or columns) are ill-conditioned all together could be refused as incompatible
+  although it is not, or give a wrong solution of minimum norm and a rank too large. Corrected.
 * C library 2.3.0.
 
 ## 2.2.0
