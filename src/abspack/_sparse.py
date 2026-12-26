@@ -59,6 +59,17 @@ class SparseKktSolution(NamedTuple):
     iterations: int
 
 
+class SparseLstsqSolution(NamedTuple):
+    """Result of :func:`sparse_lstsq`."""
+
+    #: the solution of minimum norm
+    x: np.ndarray
+    #: numerical rank
+    rank: int
+    #: ``||b - A x||``
+    residual: float
+
+
 def choice(value: str, names: dict[str, int], what: str) -> int:
     """The number that the C library uses for a name."""
     try:
@@ -147,6 +158,92 @@ def sparse_solve(
     result = Solution(x, rank.value)
     check(status, None if status == 1 else result)  # incompatible: x is not meaningful
     return result
+
+
+def sparse_lstsq(A, b: ArrayLike, *, dep_tol: float | None = None) -> SparseLstsqSolution:
+    """Minimise ``||A x - b||`` for a sparse matrix whose rows have their nonzeros close together (bands, splines).
+
+    Any shape and rank: of all the solutions, the one of minimum norm.  The method is a QR factorisation by rows, without
+    iterations.  If ``w`` is the distance between the first and the last nonzero of a row, it needs about ``m w**2`` operations and
+    ``n w`` numbers of memory.  The rows can be in any order.  Any pattern is accepted, but if the nonzeros are far apart the cost
+    is that of a dense matrix: then :func:`krylov` with ``"lsqr"`` may be better.
+
+    Parameters
+    ----------
+    A : (m, n) sparse matrix or array of SciPy, or anything accepted by :func:`lstsq`
+    b : (m,) array
+    dep_tol : float, optional
+        A column is a combination of the previous ones if its new part is below ``dep_tol`` times its size.  The default is ``1e-11``.
+
+    Returns
+    -------
+    SparseLstsqSolution
+        The triple ``(x, rank, residual)``.
+
+    Examples
+    --------
+    >>> import abspack
+    >>> x, rank, residual = abspack.sparse_lstsq([[1, 0], [1, 1], [0, 1]], [1, 0, 1])
+    >>> x.round(6).tolist(), rank
+    ([0.333333, 0.333333], 2)
+    """
+    (m, n), row_ptr, col, val = _rows(A, "A")
+    b = vector(b, "b", m)
+    x, residual, rank = output(n), ctypes.c_double(), Int()
+    status = lib.absp_dsparse_lstsq(
+        m, n, integer_pointer(row_ptr), integer_pointer(col), pointer(val), pointer(b), tolerance(dep_tol, "dep_tol"),
+        pointer(x), ctypes.byref(residual), ctypes.byref(rank),
+    )  # fmt: skip
+    check(status, None)
+    return SparseLstsqSolution(x, rank.value, residual.value)
+
+
+def sparse_minnorm(
+    A,
+    b: ArrayLike,
+    *,
+    dep_tol: float | None = None,
+    res_tol: float | None = None,
+) -> Solution:
+    """The solution of ``A x = b`` of minimum norm, for a sparse matrix whose columns have their nonzeros close together.
+
+    Any shape and rank.  The method is Huang's, with the matrix ``H`` kept as a product of reflections; the cost is that of
+    :func:`sparse_lstsq` for the transposed matrix.
+
+    Parameters
+    ----------
+    A : (m, n) sparse matrix or array of SciPy, or anything accepted by :func:`minnorm`
+    b : (m,) array
+    dep_tol : float, optional
+        An equation is a combination of others if its new part is below ``dep_tol`` times its size.  The default is ``1e-11``.
+    res_tol : float, optional
+        As in :func:`solve`.
+
+    Returns
+    -------
+    Solution
+        The pair ``(x, rank)``.
+
+    Raises
+    ------
+    IncompatibleError
+        No ``x`` satisfies all the equations.
+
+    Examples
+    --------
+    >>> import abspack
+    >>> abspack.sparse_minnorm([[1, 1, 0], [0, 1, 1]], [3, 3]).x.round(6).tolist()
+    [1.0, 2.0, 1.0]
+    """
+    (m, n), row_ptr, col, val = _rows(A, "A")
+    b = vector(b, "b", m)
+    x, rank = output(n), Int()
+    status = lib.absp_dsparse_minnorm(
+        m, n, integer_pointer(row_ptr), integer_pointer(col), pointer(val), pointer(b),
+        tolerance(dep_tol, "dep_tol"), tolerance(res_tol, "res_tol"), pointer(x), None, ctypes.byref(rank),
+    )  # fmt: skip
+    check(status, None)
+    return Solution(x, rank.value)
 
 
 def sparse_secant(B, d: ArrayLike, y: ArrayLike, method: str = "explicit", *, fixed=None):
