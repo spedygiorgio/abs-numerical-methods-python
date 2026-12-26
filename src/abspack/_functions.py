@@ -400,6 +400,7 @@ def qp(
     and Idnani, whose steps are updates of Xia's form of the ABS matrix.  No feasible point is needed to start.
 
     With ``G`` the identity and ``g = x0`` the result is the point of the feasible set nearest to ``x0``.
+    For many programs that differ only in ``g``, ``b`` and ``d``, :class:`QpSequence` is faster.
 
     Parameters
     ----------

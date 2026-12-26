@@ -58,6 +58,7 @@ Python 3.10 or later, on Linux, macOS and Windows.
 | `kkt(G, g, C, c)` | minimise `1/2 x'G x - g'x` with `C x = c` (note the minus) | `x, multipliers, rank` |
 | `stochastic(A, b, b_cov)` | mean and covariance of the solution when `b` is random; also `x1` random, or conditioning of a normal law on `A x = b` | `x, cov, G, rank` |
 | `qp(G, g, A, b, C, d)` | minimise `1/2 x'G x - g'x` with `A x = b`, `C x <= d`, `G` positive definite | `x, y, z, iterations` |
+| `QpSequence(G, A, C)` | many programs `qp` with the same matrices: `.solve(g, b, d)` starts from the solution before | `x, y, z, iterations` |
 | `feasible(A, b, C, d)` | a point with `A x = b`, `C x <= d`, or a proof that none exists | `x` |
 | `lp(A, b, c, upper)` | minimise `c'x` with `A x = b`, `0 <= x <= upper` | `x, y, objective, iterations` |
 | `sparse_solve(A, b)` | `A x = b`, sparse `A` (SciPy or array) of any shape and rank | `x, rank` |
@@ -120,6 +121,11 @@ One more equation when 500 are already there, in 1000 unknowns, one thread: `Str
 scratch 37 ms and `numpy.linalg.lstsq` 54 ms, with the same solution to 1e-15. Replacing one of 300 equations in 400
 unknowns takes an editable `Stream` 0.4 ms, `solve` from scratch 2.8 ms.
 
+**Quadratic programs in sequence.** When only `g`, `b` and `d` change, as in predictive control, `QpSequence` starts each program from the
+constraints active at the solution before. In C++ this is 1.6 to 5.2 times faster than starting again. If speed is what you
+need there, DAQP is still 2 to 3.4 times faster ([comparison](https://github.com/spedygiorgio/abs-numerical-methods-core/blob/main/docs/QP_SOLVERS.md)
+with quadprog, DAQP and qpOASES).
+
 **Rank and tolerance.** An equation counts as dependent when its new part is below `dep_tol = 1e-11` times its norm
 (`1e-10` in `Stream`, `stochastic`, `qp` and `feasible`, which must take the equations in the order given). If you
 know that a very ill-conditioned matrix (condition number above about 1e12) has full rank, pass `dep_tol=1e-14`,
@@ -128,7 +134,7 @@ otherwise some equations may be discarded; the `rank` in the result tells you.
 ## Building
 
 The C++ library is in another repository,
-[abs-numerical-methods-core](https://github.com/spedygiorgio/abs-numerical-methods-core), which also explains the methods.
+[abs-numerical-methods-core](https://github.com/spedygiorgio/abs-numerical-methods-core), which also explains the methods, on its [web site](https://spedygiorgio.github.io/abs-numerical-methods-core/) too.
 Here it is the git submodule `core/`, fixed at one commit. The "Download ZIP" of GitHub leaves it out: use git.
 
 ```
@@ -148,15 +154,15 @@ The wheel does not depend on the version of Python, so one per operating system 
 Without that variable the library uses the BLAS it finds on the computer, otherwise its own matrix product.
 `abspack.library_info()` says which. To force one: `pip install . -C cmake.define.ABSPACK_BLAS=OFF`.
 
-**Moving to a newer version of the C++ library**, for example 2.2.0:
+**Moving to a newer version of the C++ library**, for example 2.3.0:
 
 ```
 git -C core fetch --tags
-git -C core checkout 2.2.0
+git -C core checkout 2.3.0
 git add core
 ```
 
-Then run the tests and commit. The first two numbers of `version` in `pyproject.toml` are those of the C library.
+Then run the tests and commit. A release has the same `version` in `pyproject.toml`, and the same tag, as the C++ library and the R package.
 To try a library that is not committed yet: `pip install . -C cmake.define.ABSPACK_CORE_DIR=/path/to/cpp`.
 
 ## Licence

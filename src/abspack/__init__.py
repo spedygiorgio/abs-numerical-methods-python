@@ -9,6 +9,7 @@
 ``rank``             numerical rank
 ``kkt``              quadratic programming with equality constraints
 ``qp``               quadratic programming with equations and inequalities
+``QpSequence``       quadratic programs in sequence: same matrices, other right-hand sides
 ``feasible``         a point that satisfies equations and inequalities, or a proof that none exists
 ``lp``               linear programming
 ``stochastic``       the law of the solution of a system with a random right-hand side
@@ -83,6 +84,7 @@ from ._nonlinear import (
     nonlinear_lstsq,
     sparse_minimize,
 )
+from ._qp_sequence import QpSequence
 from ._sparse import KrylovSolution, SparseKktSolution, krylov, sparse_kkt, sparse_secant, sparse_solve
 from ._stream import Stream
 
@@ -116,6 +118,7 @@ __all__ = [
     "NoIntegerSolutionError",
     "NotConvergedError",
     "NotPositiveDefiniteError",
+    "QpSequence",
     "QpSolution",
     "RefinedSolution",
     "SingularError",

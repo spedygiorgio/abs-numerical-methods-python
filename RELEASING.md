@@ -22,7 +22,7 @@ GitHub release is published. No password or token is needed: PyPI recognises thi
 ## Every version
 
 1. The C++ library in `core/` is at the tag of a published version (README, "Building").
-2. `version` in `pyproject.toml` is the new number, `X.Y.Z`, and `CHANGELOG.md` has its section.
+2. `version` in `pyproject.toml` is the new number, `X.Y.Z`, the same as that of the C++ library and of the R package, and `CHANGELOG.md` has its section.
 3. The workflow `package` is green on `main` for all the systems.
 4. On GitHub: Releases, "Draft a new release", new tag `X.Y.Z` (without "v") on `main`, the section of `CHANGELOG.md`
    as text, "Publish release".
