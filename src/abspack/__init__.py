@@ -14,6 +14,10 @@
 ``lp``               linear programming
 ``stochastic``       the law of the solution of a system with a random right-hand side
 ``sparse_solve``     ``A x = b`` for a sparse matrix of any shape and rank
+``sparse_lstsq``     least squares for band and staircase matrices
+``sparse_minnorm``   minimum norm for the same matrices
+``banded_solve``     ``A x = b`` for a band matrix, also with full rows and columns at the end
+``banded_rows``      the same, with the rows computed one at a time by a function
 ``krylov``           iterative methods: CG, GMRES, LSQR, Craig and their ABS forms
 ``sparse_kkt``       sparse quadratic programming with few equality constraints
 ``minimize``         minimum of a smooth function under linear constraints
@@ -34,6 +38,7 @@ The inputs are anything NumPy can turn into an array of numbers and are never mo
 from importlib.metadata import version as _version
 
 from ._capi import lib as _lib
+from ._banded import banded_rows, banded_solve
 from ._errors import (
     AbspackError,
     DependentRowsError,
@@ -85,7 +90,17 @@ from ._nonlinear import (
     sparse_minimize,
 )
 from ._qp_sequence import QpSequence
-from ._sparse import KrylovSolution, SparseKktSolution, krylov, sparse_kkt, sparse_secant, sparse_solve
+from ._sparse import (
+    KrylovSolution,
+    SparseKktSolution,
+    SparseLstsqSolution,
+    krylov,
+    sparse_kkt,
+    sparse_lstsq,
+    sparse_minnorm,
+    sparse_secant,
+    sparse_solve,
+)
 from ._stream import Stream
 
 __version__ = _version("abspack")
@@ -124,10 +139,13 @@ __all__ = [
     "SingularError",
     "Solution",
     "SparseKktSolution",
+    "SparseLstsqSolution",
     "SparseMinimizeSolution",
     "StochasticSolution",
     "Stream",
     "UnboundedError",
+    "banded_rows",
+    "banded_solve",
     "feasible",
     "hermite",
     "iinequalities",
@@ -148,7 +166,9 @@ __all__ = [
     "rank",
     "solve",
     "sparse_kkt",
+    "sparse_lstsq",
     "sparse_minimize",
+    "sparse_minnorm",
     "sparse_secant",
     "sparse_solve",
     "stochastic",

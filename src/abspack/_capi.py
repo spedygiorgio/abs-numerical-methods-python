@@ -101,14 +101,20 @@ _declare("absp_integers_size", _int, _H, _I, _I)
 _declare("absp_integers_get", _int, _H, _L, Int)
 _declare("absp_integers_text", _int, _H, Int, Int, ctypes.c_char_p, Int, _I)
 _declare("absp_integers_free", None, _H)
-# Functions of the caller, in the order: absp_dproduct, absp_dequations, absp_dresiduals, absp_dobjective.
+# Functions of the caller, in the order: absp_dproduct, absp_dequations, absp_dresiduals, absp_dobjective, absp_drow.
 Product = ctypes.CFUNCTYPE(_int, _int, _D, _D, _H)  # transposed, x, y, data
 Equations = ctypes.CFUNCTYPE(_int, Int, _D, _D, _H)  # i, x, out, data
 Residuals = ctypes.CFUNCTYPE(_int, _D, _D, _D, _H)  # x, d, out, data
 Objective = ctypes.CFUNCTYPE(_int, _D, _D, _D, _H)  # x, f, gradient, data
+Row = ctypes.CFUNCTYPE(_int, Int, _D, _H)  # i, a, data
 _rows = (_I, _I, _D)  # row_ptr, col, val
 _krylov = (_D, _dbl, Int, Int, _D, _I, _D, _D)  # b, tol, max_iter, restart, x, iterations, residual, history
 _declare("absp_dsparse_solve", _int, Int, Int, *_rows, _D, _int, _dbl, _dbl, _D, _I, _I)
+_shape = (Int, Int, Int, Int, Int, Int)  # m, n, kl, ku, border_rows, border_cols
+_declare("absp_dbanded_solve", _int, *_shape, _D, Int, _D, Int, _D, Int, _D, _dbl, _dbl, _D, _I)
+_declare("absp_dbanded_rows", _int, *_shape, Row, _H, _D, _dbl, _dbl, _D, _I)
+_declare("absp_dsparse_lstsq", _int, Int, Int, *_rows, _D, _dbl, _D, _D, _I)
+_declare("absp_dsparse_minnorm", _int, Int, Int, *_rows, _D, _dbl, _dbl, _D, _D, _I)
 _declare("absp_dsparse_krylov", _int, _int, Int, Int, *_rows, *_krylov)
 _declare("absp_dkrylov", _int, _int, Int, Int, Product, _H, *_krylov)
 _declare("absp_dsparse_kkt", _int, Int, Int, *_rows, _D, *_rows, _D, _dbl, _dbl, Int, _D, _D, _I, _I)

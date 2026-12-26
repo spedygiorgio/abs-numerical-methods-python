@@ -13,6 +13,9 @@ The version is that of the C library inside the package, whose changes are in th
   matrix.
 * `nonlinear_lstsq`: a solution where the residuals are zero up to rounding, but not below 1e-14 because their terms are large, is now
   reported as converged.
+* `banded_solve`: band matrices of any shape and rank, also with some full rows and columns at the end. `banded_rows`: the same with the
+  rows computed one at a time by a function and never stored, for matrices full below the diagonal.
+* `sparse_lstsq` and `sparse_minnorm`: least squares and minimum norm for band and staircase matrices of any rank.
 * C library 2.3.0.
 
 ## 2.2.0
