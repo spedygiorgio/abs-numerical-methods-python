@@ -103,6 +103,15 @@ def test_minimum_norm(rng, method):
     np.testing.assert_allclose(x, np.linalg.lstsq(A, b, rcond=None)[0], atol=1e-10)
 
 
+def test_minimum_norm_ill_conditioned():
+    """Singular values from 1 to 1e-8: ABS Craig must reach the tolerance, and with fewer than m extra iterations."""
+    rng = np.random.default_rng(1)
+    U, V = (np.linalg.qr(rng.standard_normal((n, 60)))[0] for n in (60, 90))
+    A = U * np.geomspace(1, 1e-8, 60) @ V.T
+    r = abspack.krylov(A, A @ (V @ rng.standard_normal(60)), "abs-craig", tol=1e-12)
+    assert r.residual <= 1e-11 and r.iterations < 120
+
+
 def test_reorthogonalisation():
     """On an ill-conditioned matrix it saves iterations, as the ABS form does."""
     d = np.geomspace(1e-6, 1, 60)

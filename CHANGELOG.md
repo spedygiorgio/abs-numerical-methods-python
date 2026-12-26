@@ -11,6 +11,8 @@ The version is that of the C library inside the package, whose changes are in th
   good, also depending on the processor. Now the result is right, or the exception is `NotConvergedError`.
 * `krylov`: two new methods that store no vectors, `"fridman"` for symmetric matrices, also indefinite, and `"bicg"` for any square
   matrix.
+* `krylov` with `"abs-craig"`: far more reliable on ill-conditioned systems, thanks to a second projection where rounding errors require
+  it (Abaffy 2016, 2017; Abaffy and Moriggia 2024).
 * `nonlinear_lstsq`: a solution where the residuals are zero up to rounding, but not below 1e-14 because their terms are large, is now
   reported as converged.
 * `banded_solve`: band matrices of any shape and rank, also with some full rows and columns at the end. `banded_rows`: the same with the
